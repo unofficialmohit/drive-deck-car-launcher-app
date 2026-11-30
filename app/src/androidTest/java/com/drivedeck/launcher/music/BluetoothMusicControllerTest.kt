@@ -172,6 +172,86 @@ class BluetoothMusicControllerTest {
         }
     }
 
+    @Test
+    fun blankMetadataTitleFallsBackToDisplayTitleAndQueue_andStartStreamingIfReadyResumesPausedSession() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var phone: android.support.v4.media.session.MediaSessionCompat? = null
+        var bt: BluetoothMusicController? = null
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val latch = java.util.concurrent.CountDownLatch(2)
+
+        instrumentation.runOnMainSync {
+            val p = android.support.v4.media.session.MediaSessionCompat(context, "FakePhoneFallback")
+            p.setCallback(
+                object : android.support.v4.media.session.MediaSessionCompat.Callback() {
+                    override fun onPlay() {
+                        events += "play"
+                        latch.countDown()
+                    }
+
+                    override fun onMediaButtonEvent(mediaButtonEvent: Intent): Boolean {
+                        @Suppress("DEPRECATION")
+                        val key = mediaButtonEvent.getParcelableExtra<android.view.KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                        if (key?.action == android.view.KeyEvent.ACTION_UP) {
+                            events += "key:${key.keyCode}"
+                            latch.countDown()
+                        }
+                        return true
+                    }
+                },
+            )
+            // Blank METADATA_KEY_TITLE must fall back to DISPLAY_TITLE + DISPLAY_SUBTITLE.
+            p.setMetadata(
+                android.support.v4.media.MediaMetadataCompat.Builder()
+                    .putString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_TITLE, "   ")
+                    .putString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, "Tum Hi Ho")
+                    .putString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, "Arijit Singh")
+                    .build(),
+            )
+            p.setPlaybackState(
+                android.support.v4.media.session.PlaybackStateCompat.Builder()
+                    .setState(android.support.v4.media.session.PlaybackStateCompat.STATE_PAUSED, 1_000L, 1f)
+                    .setActions(
+                        android.support.v4.media.session.PlaybackStateCompat.ACTION_PLAY or
+                            android.support.v4.media.session.PlaybackStateCompat.ACTION_PLAY_PAUSE,
+                    )
+                    .build(),
+            )
+            p.isActive = true
+            phone = p
+
+            val c = BluetoothMusicController(context, onChanged = {}, onPlaybackStarted = {})
+            c.attachBrowserController(android.support.v4.media.session.MediaControllerCompat(context, p.sessionToken))
+            bt = c
+        }
+
+        instrumentation.runOnMainSync {
+            val c = bt!!
+            assertEquals("Tum Hi Ho", c.currentTrack?.title)
+            assertEquals("Arijit Singh", c.currentTrack?.artist)
+            assertEquals(true, c.startStreamingIfReady())
+
+            // When playback state is NONE, playPause() must dispatch KEYCODE_MEDIA_PLAY_PAUSE.
+            phone!!.setPlaybackState(
+                android.support.v4.media.session.PlaybackStateCompat.Builder()
+                    .setState(android.support.v4.media.session.PlaybackStateCompat.STATE_NONE, 0L, 0f)
+                    .build(),
+            )
+        }
+        waitUntil(instrumentation) { !bt!!.isPlaying }
+        instrumentation.runOnMainSync { bt!!.playPause() }
+
+        assert(latch.await(3, java.util.concurrent.TimeUnit.SECONDS))
+        assert(events.contains("play"))
+        assert(events.contains("key:${android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE}"))
+
+        instrumentation.runOnMainSync {
+            bt!!.release()
+            phone!!.release()
+        }
+    }
+
     private fun waitUntil(instrumentation: android.app.Instrumentation, condition: () -> Boolean) {
         val deadline = android.os.SystemClock.uptimeMillis() + 3_000L
         while (android.os.SystemClock.uptimeMillis() < deadline) {

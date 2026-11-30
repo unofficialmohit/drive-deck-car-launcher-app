@@ -24,10 +24,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.drivedeck.launcher.accent.AccentEngine
+import com.drivedeck.launcher.drive.AudioSource
 import com.drivedeck.launcher.drive.DriveService
 import com.drivedeck.launcher.drive.DriveState
 import com.drivedeck.launcher.drive.GpsStatus
 import com.drivedeck.launcher.drive.SpeedEstimator
+import com.drivedeck.launcher.drive.TrackInfo
 import com.drivedeck.launcher.music.LibraryState
 import com.drivedeck.launcher.music.MusicControls
 import com.drivedeck.launcher.maps.MapImport
@@ -104,8 +106,10 @@ class MainActivity : Activity() {
     private lateinit var miniPlay: ImageButton
     private lateinit var miniBoost: TextView
     private var shownBoost = 0
-    private var shownMiniTrackId: Long? = Long.MIN_VALUE
+    private var shownMiniTrack: TrackInfo? = UNSET_TRACK
     private var shownMiniPlaying: Boolean? = null
+    private var shownMiniPlayIcon = 0
+    private var shownMiniHasTrack: Boolean? = null
 
     private var lastState = DriveState()
     private var lastLibrary = LibraryState()
@@ -156,9 +160,12 @@ class MainActivity : Activity() {
         miniPlay = findViewById(R.id.mini_play)
         miniBoost = findViewById(R.id.mini_boost)
         miniPlay.setOnClickListener {
-            // Nothing to play yet (empty library / no permission): show the Music screen, which explains why.
-            if (lastState.track == null && lastLibrary.tracks.isEmpty()) navigate(StageId.MUSIC, animate = true)
-            else controls?.playPause()
+            // Nothing to play yet (empty local library / no permission): show the Music screen, which explains why.
+            if (lastState.audioSource == AudioSource.LOCAL && lastState.track == null && lastLibrary.tracks.isEmpty()) {
+                navigate(StageId.MUSIC, animate = true)
+            } else {
+                controls?.playPause()
+            }
         }
         findViewById<View>(R.id.mini_prev).setOnClickListener { controls?.previous() }
         findViewById<View>(R.id.mini_next).setOnClickListener { controls?.next() }
@@ -403,19 +410,31 @@ class MainActivity : Activity() {
 
     private fun renderMiniPlayer(state: DriveState) {
         renderBoost(state.volumeBoost)
+        val isBt = state.audioSource == AudioSource.BLUETOOTH
         val track = state.track
-        if (track?.id != shownMiniTrackId) {
-            shownMiniTrackId = track?.id
-            miniTitle.text = if (track == null) getString(R.string.player_idle)
-            else getString(R.string.mini_title_format, track.title, track.artist)
+        val hasTrack = track != null
+        if (track != shownMiniTrack) {
+            shownMiniTrack = track
+            miniTitle.text = when {
+                track == null -> getString(R.string.player_idle)
+                track.artist.isNotBlank() -> getString(R.string.mini_title_format, track.title, track.artist)
+                else -> track.title
+            }
             restartMarquee()
         }
-        if (state.isPlaying != shownMiniPlaying) {
+        val playIcon = when {
+            isBt -> R.drawable.ic_play_pause
+            state.isPlaying -> R.drawable.ic_pause
+            else -> R.drawable.ic_play
+        }
+        if (playIcon != shownMiniPlayIcon || state.isPlaying != shownMiniPlaying || hasTrack != shownMiniHasTrack) {
+            shownMiniPlayIcon = playIcon
             shownMiniPlaying = state.isPlaying
-            miniPlay.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            shownMiniHasTrack = hasTrack
+            miniPlay.setImageResource(playIcon)
             restartMarquee()
             miniTitle.setTextColor(
-                ContextCompat.getColor(this, if (track != null) R.color.text_secondary else R.color.text_muted),
+                ContextCompat.getColor(this, if (hasTrack) R.color.text_secondary else R.color.text_muted),
             )
         }
     }
@@ -654,6 +673,7 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        val UNSET_TRACK = TrackInfo(Long.MIN_VALUE, "", "", "", Long.MIN_VALUE)
         const val KEY_STAGE = "stage"
         const val REQUEST_IMPORT_MAP = 42
         const val ACCENT_FRAME_MS = 33L // 30 fps cap for accent tinting

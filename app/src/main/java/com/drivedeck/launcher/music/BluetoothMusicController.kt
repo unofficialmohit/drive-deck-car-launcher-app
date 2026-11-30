@@ -15,6 +15,7 @@ import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
@@ -22,6 +23,7 @@ import android.os.SystemClock
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaControllerCompat
+import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
 import androidx.core.app.NotificationManagerCompat
@@ -69,15 +71,24 @@ class BluetoothMusicController(
     // MediaSessionManager path
     private var sessionsListenerRegistered = false
     private var activeSysController: MediaController? = null
+    private val watchedSysCallbacks = mutableMapOf<MediaController, MediaController.Callback>()
 
     // MediaBrowserCompat path
+    private var browserComponents: List<ComponentName> = BT_BROWSER_COMPONENTS
     private var browserIndex = 0
     private var mediaBrowser: MediaBrowserCompat? = null
     private var browserController: MediaControllerCompat? = null
 
     private var receiverRegistered = false
+    private var dispatchingMediaKey = false
     private var a2dpSinkProxy: BluetoothProfile? = null
     private var avrcpProxy: BluetoothProfile? = null
+
+    /** True while Bluetooth is the selected audio source in DriveService. */
+    var btSourceSelected: Boolean = false
+
+    /** Invoked before falling back to system AudioManager media key dispatch. */
+    var onBeforeMediaKeyDispatch: (() -> Unit)? = null
 
     fun hasBluetoothPermission(): Boolean =
         Build.VERSION.SDK_INT < 31 ||
@@ -89,6 +100,13 @@ class BluetoothMusicController(
 
     fun hasActiveSession(): Boolean =
         activeSysController != null || browserController != null
+
+    /** True when the attached session has reported either metadata or playback state. */
+    fun hasLiveMediaData(): Boolean {
+        if (activeSysController != null || currentTrack != null || isPlaying) return true
+        val state = browserController?.playbackState?.state
+        return state != null && state != PlaybackStateCompat.STATE_NONE
+    }
 
     fun positionMs(): Long {
         if (currentTrack == null) return 0L
@@ -116,9 +134,16 @@ class BluetoothMusicController(
             ContextCompat.registerReceiver(context, btReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
             receiverRegistered = true
         }
-        BluetoothNotificationListener.onStateChanged = { refreshSessionSources() }
+        BluetoothNotificationListener.onStateChanged = {
+            if (browserController == null) {
+                disconnectBrowser()
+                resetBrowserDiscovery()
+            }
+            refreshSessionSources()
+        }
         requestProfileProxies()
         refreshConnectionState()
+        resetBrowserDiscovery()
         refreshSessionSources()
     }
 
@@ -132,6 +157,7 @@ class BluetoothMusicController(
             receiverRegistered = false
         }
         unregisterSessionsListener()
+        unwatchSysCandidates()
         detachSysController()
         disconnectBrowser()
         closeProfileProxies()
@@ -141,7 +167,7 @@ class BluetoothMusicController(
     fun refresh() {
         if (browserController == null) {
             disconnectBrowser()
-            browserIndex = 0
+            resetBrowserDiscovery()
         }
         requestProfileProxies()
         refreshConnectionState()
@@ -150,8 +176,54 @@ class BluetoothMusicController(
 
     // ------------------------------------------------------------------ transport
 
+    /** Starts playback if the attached session already has a track or paused stream ready. */
+    fun startStreamingIfReady(): Boolean {
+        if (isPlaying) return true
+        val compat = browserController
+        if (compat != null) {
+            val state = compat.playbackState?.state
+            if (currentTrack != null ||
+                state == PlaybackStateCompat.STATE_PAUSED ||
+                state == PlaybackStateCompat.STATE_STOPPED
+            ) {
+                play()
+                return true
+            }
+        }
+        val sys = activeSysController
+        if (sys != null) {
+            val state = sys.playbackState?.state
+            if (currentTrack != null ||
+                state == PlaybackState.STATE_PAUSED ||
+                state == PlaybackState.STATE_STOPPED
+            ) {
+                play()
+                return true
+            }
+        }
+        return false
+    }
+
     fun playPause() {
-        if (isPlaying) pause() else play()
+        val compat = browserController
+        val sys = activeSysController
+        when {
+            compat != null -> when (compat.playbackState?.state) {
+                PlaybackStateCompat.STATE_PLAYING,
+                PlaybackStateCompat.STATE_BUFFERING -> compat.transportControls.pause()
+                PlaybackStateCompat.STATE_PAUSED,
+                PlaybackStateCompat.STATE_STOPPED -> compat.transportControls.play()
+                else -> dispatchCompatKey(compat, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            }
+            sys != null -> when (sys.playbackState?.state) {
+                PlaybackState.STATE_PLAYING,
+                PlaybackState.STATE_BUFFERING -> sys.transportControls.pause()
+                PlaybackState.STATE_PAUSED,
+                PlaybackState.STATE_STOPPED -> sys.transportControls.play()
+                else -> dispatchSysKey(sys, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            }
+            else -> dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        }
     }
 
     fun play() {
@@ -203,10 +275,31 @@ class BluetoothMusicController(
         }
     }
 
-    private fun dispatchMediaKey(keyCode: Int) {
+    private fun dispatchCompatKey(compat: MediaControllerCompat, keyCode: Int) {
         val now = SystemClock.uptimeMillis()
-        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
-        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        val downHandled = compat.dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        val upHandled = compat.dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        if (!downHandled && !upHandled) dispatchMediaKey(keyCode)
+    }
+
+    private fun dispatchSysKey(sys: MediaController, keyCode: Int) {
+        val now = SystemClock.uptimeMillis()
+        val downHandled = sys.dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        val upHandled = sys.dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        if (!downHandled && !upHandled) dispatchMediaKey(keyCode)
+    }
+
+    private fun dispatchMediaKey(keyCode: Int) {
+        if (dispatchingMediaKey) return
+        dispatchingMediaKey = true
+        try {
+            onBeforeMediaKeyDispatch?.invoke()
+            val now = SystemClock.uptimeMillis()
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        } finally {
+            dispatchingMediaKey = false
+        }
     }
 
     // ------------------------------------------------------------------ BT connection state
@@ -224,7 +317,7 @@ class BluetoothMusicController(
                     // is on / a phone connects, so earlier failed attempts must be retried.
                     if (browserController == null) {
                         disconnectBrowser()
-                        browserIndex = 0
+                        resetBrowserDiscovery()
                     }
                     requestProfileProxies()
                     refreshConnectionState()
@@ -332,13 +425,17 @@ class BluetoothMusicController(
             }
         } else {
             unregisterSessionsListener()
+            unwatchSysCandidates()
             detachSysController()
         }
 
-        // 2. If no system session is attached, try MediaBrowserCompat to com.android.bluetooth.
+        // 2. If no useful system session is attached, try MediaBrowserCompat.
+        val sysUseful = activeSysController?.let {
+            isBluetoothPackage(it.packageName) || hasSysMediaData(it) || isSessionPlaying(it)
+        } == true
         if (activeSysController == null && browserController == null && bluetoothAdapter?.isEnabled == true) {
             connectNextBrowser()
-        } else if (activeSysController != null) {
+        } else if (sysUseful) {
             disconnectBrowser()
         }
         onChanged()
@@ -371,31 +468,85 @@ class BluetoothMusicController(
     }
 
     private fun pickSystemSession(controllers: List<MediaController>) {
+        unwatchSysCandidates()
         val candidates = controllers.filter { it.packageName != context.packageName }
+        val attachedToken = activeSysController?.sessionToken
+        val allowExternal = isConnected || btSourceSelected
         val chosen = candidates.firstOrNull { isBluetoothPackage(it.packageName) && isSessionPlaying(it) }
+            ?: candidates.firstOrNull { isBluetoothPackage(it.packageName) && hasSysMediaData(it) }
+            ?: candidates.firstOrNull { allowExternal && isSessionPlaying(it) }
+            ?: candidates.firstOrNull {
+                attachedToken != null &&
+                    it.sessionToken == attachedToken &&
+                    (isBluetoothPackage(it.packageName) || (allowExternal && hasSysMediaData(it)))
+            }
             ?: candidates.firstOrNull { isBluetoothPackage(it.packageName) }
-            ?: candidates.firstOrNull { isConnected && isSessionPlaying(it) }
+            ?: if (browserController == null && allowExternal) {
+                candidates.firstOrNull { hasSysMediaData(it) }
+            } else {
+                null
+            }
+
+        watchSysCandidates(candidates, chosen)
 
         if (chosen?.sessionToken == activeSysController?.sessionToken) {
             if (chosen != null) {
-                applySysMetadata(chosen.metadata)
+                val wasPlaying = isPlaying
+                applySysMetadata(chosen.metadata, chosen.queue, chosen.playbackState)
                 applySysPlaybackState(chosen.playbackState)
+                if (!wasPlaying && isPlaying) onPlaybackStarted()
+                onChanged()
             }
             return
         }
 
         detachSysController()
         if (chosen != null) {
+            val wasPlaying = isPlaying
             activeSysController = chosen
             chosen.registerCallback(sysCallback)
-            applySysMetadata(chosen.metadata)
+            applySysMetadata(chosen.metadata, chosen.queue, chosen.playbackState)
             applySysPlaybackState(chosen.playbackState)
-            if (!isConnected) isConnected = true
+            if (!isConnected && isBluetoothPackage(chosen.packageName)) isConnected = true
+            if (!wasPlaying && isPlaying) onPlaybackStarted()
             onChanged()
         } else if (browserController == null) {
             clearTrackState()
             onChanged()
         }
+    }
+
+    private fun watchSysCandidates(candidates: List<MediaController>, chosen: MediaController?) {
+        for (c in candidates) {
+            if (c.sessionToken == chosen?.sessionToken) continue
+            val cb = object : MediaController.Callback() {
+                override fun onPlaybackStateChanged(state: PlaybackState?) {
+                    val playing = state?.state == PlaybackState.STATE_PLAYING ||
+                        state?.state == PlaybackState.STATE_BUFFERING
+                    if (playing && (!isPlaying || activeSysController == null)) {
+                        refreshSessionSources()
+                    }
+                }
+
+                override fun onMetadataChanged(metadata: MediaMetadata?) {
+                    if (currentTrack == null && metadata != null) {
+                        refreshSessionSources()
+                    }
+                }
+            }
+            try {
+                c.registerCallback(cb)
+                watchedSysCallbacks[c] = cb
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun unwatchSysCandidates() {
+        for ((controller, cb) in watchedSysCallbacks) {
+            try { controller.unregisterCallback(cb) } catch (_: Exception) {}
+        }
+        watchedSysCallbacks.clear()
     }
 
     private fun detachSysController() {
@@ -407,13 +558,24 @@ class BluetoothMusicController(
 
     private val sysCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            applySysMetadata(metadata)
+            val sys = activeSysController
+            applySysMetadata(metadata, sys?.queue, sys?.playbackState)
+            onChanged()
+        }
+
+        override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
+            val sys = activeSysController ?: return
+            applySysMetadata(sys.metadata, queue, sys.playbackState)
             onChanged()
         }
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             val wasPlaying = isPlaying
             applySysPlaybackState(state)
+            if (currentTrack == null) {
+                val sys = activeSysController
+                applySysMetadata(sys?.metadata, sys?.queue, state)
+            }
             if (!wasPlaying && isPlaying) onPlaybackStarted()
             onChanged()
         }
@@ -424,9 +586,41 @@ class BluetoothMusicController(
         }
     }
 
+    private fun resetBrowserDiscovery() {
+        browserComponents = discoverBrowserComponents()
+        browserIndex = 0
+    }
+
+    private fun discoverBrowserComponents(): List<ComponentName> {
+        val found = LinkedHashSet<ComponentName>()
+        val intent = Intent("android.media.browse.MediaBrowserService")
+        val resolved = try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.packageManager.queryIntentServices(intent, PackageManager.ResolveInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.queryIntentServices(intent, 0)
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        for (ri in resolved) {
+            val si = ri.serviceInfo ?: continue
+            if (isBluetoothPackage(si.packageName) ||
+                si.name.contains("bluetooth", ignoreCase = true) ||
+                si.name.contains("avrcp", ignoreCase = true) ||
+                si.name.contains("a2dp", ignoreCase = true)
+            ) {
+                found += ComponentName(si.packageName, si.name)
+            }
+        }
+        found.addAll(BT_BROWSER_COMPONENTS)
+        return found.toList()
+    }
+
     private fun connectNextBrowser() {
-        if (mediaBrowser != null || browserIndex >= BT_BROWSER_COMPONENTS.size) return
-        val component = BT_BROWSER_COMPONENTS[browserIndex]
+        if (mediaBrowser != null || browserIndex >= browserComponents.size) return
+        val component = browserComponents[browserIndex]
         val browser = MediaBrowserCompat(
             context,
             component,
@@ -439,7 +633,7 @@ class BluetoothMusicController(
                 override fun onConnectionFailed() {
                     disconnectBrowser()
                     browserIndex++
-                    if (browserIndex < BT_BROWSER_COMPONENTS.size) connectNextBrowser()
+                    if (browserIndex < browserComponents.size) connectNextBrowser()
                 }
 
                 override fun onConnectionSuspended() {
@@ -467,7 +661,7 @@ class BluetoothMusicController(
         browserController?.let { try { it.unregisterCallback(compatCallback) } catch (_: Exception) {} }
         browserController = controller
         controller.registerCallback(compatCallback)
-        applyCompatMetadata(controller.metadata)
+        applyCompatMetadata(controller.metadata, controller.queue, controller.playbackState)
         val wasPlaying = isPlaying
         applyCompatPlaybackState(controller.playbackState)
         if (!isConnected) isConnected = true
@@ -488,13 +682,24 @@ class BluetoothMusicController(
 
     private val compatCallback = object : MediaControllerCompat.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadataCompat?) {
-            applyCompatMetadata(metadata)
+            val compat = browserController
+            applyCompatMetadata(metadata, compat?.queue, compat?.playbackState)
+            onChanged()
+        }
+
+        override fun onQueueChanged(queue: MutableList<MediaSessionCompat.QueueItem>?) {
+            val compat = browserController ?: return
+            applyCompatMetadata(compat.metadata, queue, compat.playbackState)
             onChanged()
         }
 
         override fun onPlaybackStateChanged(state: PlaybackStateCompat?) {
             val wasPlaying = isPlaying
             applyCompatPlaybackState(state)
+            if (currentTrack == null) {
+                val compat = browserController
+                applyCompatMetadata(compat?.metadata, compat?.queue, state)
+            }
             if (!wasPlaying && isPlaying) onPlaybackStarted()
             onChanged()
         }
@@ -508,45 +713,93 @@ class BluetoothMusicController(
 
     // ------------------------------------------------------------------ metadata / state mapping
 
-    private fun applySysMetadata(metadata: MediaMetadata?) {
-        if (metadata == null) {
+    private fun applySysMetadata(
+        metadata: MediaMetadata?,
+        queue: List<MediaSession.QueueItem>? = null,
+        state: PlaybackState? = null,
+    ) {
+        val activeId = state?.activeQueueItemId ?: MediaSession.QueueItem.UNKNOWN_ID.toLong()
+        val queueItem = queue?.firstOrNull { it.queueId == activeId } ?: queue?.firstOrNull()
+        val queueDesc = queueItem?.description
+        if (metadata == null && queueDesc == null) {
             currentTrack = null
             currentArt = null
             durationMs = 0L
             return
         }
-        val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)
-            ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-            ?: ""
-        val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: ""
-        val album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
-        durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
-        val bmp = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val desc = metadata?.description
+        val title = firstNonBlank(
+            metadata?.getString(MediaMetadata.METADATA_KEY_TITLE),
+            metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
+            desc?.title,
+            queueDesc?.title,
+        )
+        val artist = firstNonBlank(
+            metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST),
+            metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST),
+            metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE),
+            metadata?.getString(MediaMetadata.METADATA_KEY_AUTHOR),
+            metadata?.getString(MediaMetadata.METADATA_KEY_COMPOSER),
+            metadata?.getString(MediaMetadata.METADATA_KEY_WRITER),
+            desc?.subtitle,
+            queueDesc?.subtitle,
+        )
+        val album = firstNonBlank(
+            metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM),
+            metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION),
+            desc?.description,
+        )
+        durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
+        val bmp = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: desc?.iconBitmap
+            ?: queueDesc?.iconBitmap
         updateTrackAndArt(title, artist, album, bmp)
     }
 
-    private fun applyCompatMetadata(metadata: MediaMetadataCompat?) {
-        if (metadata == null) {
+    private fun applyCompatMetadata(
+        metadata: MediaMetadataCompat?,
+        queue: List<MediaSessionCompat.QueueItem>? = null,
+        state: PlaybackStateCompat? = null,
+    ) {
+        val activeId = state?.activeQueueItemId ?: MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()
+        val queueItem = queue?.firstOrNull { it.queueId == activeId } ?: queue?.firstOrNull()
+        val queueDesc = queueItem?.description
+        if (metadata == null && queueDesc == null) {
             currentTrack = null
             currentArt = null
             durationMs = 0L
             return
         }
-        val title = metadata.getString(MediaMetadataCompat.METADATA_KEY_TITLE)
-            ?: metadata.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE)
-            ?: ""
-        val artist = metadata.getString(MediaMetadataCompat.METADATA_KEY_ARTIST)
-            ?: metadata.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ARTIST)
-            ?: ""
-        val album = metadata.getString(MediaMetadataCompat.METADATA_KEY_ALBUM) ?: ""
-        durationMs = metadata.getLong(MediaMetadataCompat.METADATA_KEY_DURATION).coerceAtLeast(0L)
-        val bmp = metadata.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
-            ?: metadata.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
-            ?: metadata.getBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON)
+        val desc = metadata?.description
+        val title = firstNonBlank(
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_TITLE),
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE),
+            desc?.title,
+            queueDesc?.title,
+        )
+        val artist = firstNonBlank(
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_ARTIST),
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM_ARTIST),
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE),
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_AUTHOR),
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_COMPOSER),
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_WRITER),
+            desc?.subtitle,
+            queueDesc?.subtitle,
+        )
+        val album = firstNonBlank(
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_ALBUM),
+            metadata?.getString(MediaMetadataCompat.METADATA_KEY_DISPLAY_DESCRIPTION),
+            desc?.description,
+        )
+        durationMs = metadata?.getLong(MediaMetadataCompat.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
+        val bmp = metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART)
+            ?: metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_ART)
+            ?: metadata?.getBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON)
+            ?: desc?.iconBitmap
+            ?: queueDesc?.iconBitmap
         updateTrackAndArt(title, artist, album, bmp)
     }
 
@@ -604,11 +857,32 @@ class BluetoothMusicController(
         return state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
     }
 
+    private fun hasSysMediaData(controller: MediaController): Boolean {
+        val m = controller.metadata
+        if (m != null) {
+            val desc = m.description
+            val hasText = firstNonBlank(
+                m.getString(MediaMetadata.METADATA_KEY_TITLE),
+                m.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE),
+                m.getString(MediaMetadata.METADATA_KEY_ARTIST),
+                desc.title,
+                desc.subtitle,
+            ).isNotEmpty()
+            if (hasText) return true
+        }
+        val queueDesc = controller.queue?.firstOrNull()?.description
+        return queueDesc != null && firstNonBlank(queueDesc.title, queueDesc.subtitle).isNotEmpty()
+    }
+
     private fun isBluetoothPackage(pkg: String): Boolean =
         pkg == "com.android.bluetooth" ||
+            pkg == "com.google.android.bluetooth" ||
             pkg == "com.android.car.bluetooth" ||
             pkg.contains("bluetooth", ignoreCase = true) ||
-            pkg.endsWith(".bt")
+            pkg.contains("avrcp", ignoreCase = true) ||
+            pkg.endsWith(".bt") ||
+            pkg.contains(".bt.") ||
+            pkg.contains(".btmusic", ignoreCase = true)
 
     companion object {
         private const val PROFILE_A2DP_SINK = 11
@@ -628,7 +902,27 @@ class BluetoothMusicController(
                 "com.android.bluetooth",
                 "com.android.bluetooth.a2dpsink.mbs.A2dpMediaBrowserService",
             ),
+            ComponentName(
+                "com.google.android.bluetooth",
+                "com.android.bluetooth.avrcpcontroller.BluetoothMediaBrowserService",
+            ),
+            ComponentName(
+                "com.google.android.bluetooth",
+                "com.google.android.bluetooth.avrcpcontroller.BluetoothMediaBrowserService",
+            ),
+            ComponentName(
+                "com.google.android.bluetooth",
+                "com.android.bluetooth.a2dpsink.mbs.A2dpMediaBrowserService",
+            ),
         )
+
+        private fun firstNonBlank(vararg values: CharSequence?): String {
+            for (v in values) {
+                val s = v?.toString()?.trim()
+                if (!s.isNullOrEmpty()) return s
+            }
+            return ""
+        }
 
         private fun stableTrackId(title: String, artist: String, album: String): Long {
             val hash = (title.hashCode().toLong() shl 32) xor

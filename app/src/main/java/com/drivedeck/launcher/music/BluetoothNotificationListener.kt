@@ -2,6 +2,8 @@ package com.drivedeck.launcher.music
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 
 /**
@@ -11,15 +13,17 @@ import android.service.notification.NotificationListenerService
  */
 class BluetoothNotificationListener : NotificationListenerService() {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         listenerConnected = true
-        onStateChanged?.invoke()
+        mainHandler.post { onStateChanged?.invoke() }
     }
 
     override fun onListenerDisconnected() {
         listenerConnected = false
-        onStateChanged?.invoke()
+        mainHandler.post { onStateChanged?.invoke() }
         super.onListenerDisconnected()
     }
 

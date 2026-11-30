@@ -100,7 +100,9 @@ class DriveService : Service() {
             context = this,
             onChanged = { onBluetoothChanged() },
             onPlaybackStarted = { onBluetoothPlaybackStarted() },
-        )
+        ).apply {
+            onBeforeMediaKeyDispatch = { music.setRedirectActive(true) }
+        }
         music.transportRedirect = object : MusicController.TransportRedirect {
             override val active get() = audioSource == AudioSource.BLUETOOTH
             override fun play() = btMusic.play()
@@ -196,8 +198,15 @@ class DriveService : Service() {
     // ------------------------------------------------------------------ music
 
     private val controls = object : MusicControls {
-        override fun playPause() =
-            if (audioSource == AudioSource.BLUETOOTH) btMusic.playPause() else music.playPause()
+        override fun playPause() {
+            resumeBtOnReady = false
+            if (audioSource == AudioSource.BLUETOOTH) {
+                btPausedBySwitch = false
+                btMusic.playPause()
+            } else {
+                music.playPause()
+            }
+        }
 
         override fun next() =
             if (audioSource == AudioSource.BLUETOOTH) btMusic.next() else music.next()
@@ -210,8 +219,7 @@ class DriveService : Service() {
 
         override fun playTrack(id: Long) {
             if (audioSource != AudioSource.LOCAL) {
-                audioSource = AudioSource.LOCAL
-                btMusic.pause()
+                switchAudioSource(AudioSource.LOCAL, autoResumeBt = false)
             }
             music.playTrack(id)
         }
@@ -222,13 +230,14 @@ class DriveService : Service() {
 
         override fun setAudioSource(source: AudioSource) {
             if (source == AudioSource.BLUETOOTH && !btEnabled) return
-            if (source == audioSource) return
-            audioSource = source
-            if (source == AudioSource.BLUETOOTH) {
-                music.pause()
-            } else {
-                btMusic.pause()
+            if (source == audioSource) {
+                if (source == AudioSource.BLUETOOTH) {
+                    btMusic.refresh()
+                    tryStartBluetoothStreaming()
+                }
+                return
             }
+            switchAudioSource(source, autoResumeBt = source == AudioSource.BLUETOOTH)
             onMusicChanged()
         }
 
@@ -265,6 +274,9 @@ class DriveService : Service() {
     }
 
     private var btEnabled = false
+    private var btWasConnected = false
+    private var btPausedBySwitch = false
+    private var resumeBtOnReady = false
 
     /** Settings → Bluetooth music: start/stop listening to phones entirely. */
     private fun applyBluetoothSetting(enabled: Boolean) {
@@ -275,32 +287,93 @@ class DriveService : Service() {
         } else {
             btMusic.release()
             btWasConnected = false
-            if (audioSource == AudioSource.BLUETOOTH) audioSource = AudioSource.LOCAL
+            btPausedBySwitch = false
+            resumeBtOnReady = false
+            btMusic.btSourceSelected = false
+            if (audioSource == AudioSource.BLUETOOTH) {
+                audioSource = AudioSource.LOCAL
+                music.setRedirectActive(false)
+            }
         }
         onMusicChanged()
+    }
+
+    private fun switchAudioSource(source: AudioSource, autoResumeBt: Boolean, refreshBt: Boolean = true) {
+        audioSource = source
+        btMusic.btSourceSelected = source == AudioSource.BLUETOOTH
+        if (source == AudioSource.BLUETOOTH) {
+            music.pause()
+            music.setRedirectActive(true)
+            if (refreshBt) btMusic.refresh()
+            if (autoResumeBt) {
+                tryStartBluetoothStreaming()
+            } else {
+                resumeBtOnReady = false
+            }
+        } else {
+            resumeBtOnReady = false
+            btPausedBySwitch = btMusic.isPlaying
+            btMusic.pause()
+            music.setRedirectActive(false)
+        }
+    }
+
+    private fun tryStartBluetoothStreaming() {
+        if (btMusic.isPlaying) {
+            btPausedBySwitch = false
+            resumeBtOnReady = false
+            return
+        }
+        when {
+            btMusic.startStreamingIfReady() -> {
+                btPausedBySwitch = false
+                resumeBtOnReady = false
+            }
+            btPausedBySwitch -> {
+                btMusic.play()
+                btPausedBySwitch = false
+                resumeBtOnReady = false
+            }
+            else -> resumeBtOnReady = true
+        }
     }
 
     private fun onBluetoothPlaybackStarted() {
         if (!btEnabled) return
+        btPausedBySwitch = false
+        resumeBtOnReady = false
         if (audioSource != AudioSource.BLUETOOTH) {
             audioSource = AudioSource.BLUETOOTH
+            btMusic.btSourceSelected = true
             music.pause()
+            music.setRedirectActive(true)
         }
         onMusicChanged()
     }
 
-    private var btWasConnected = false
-
     private fun onBluetoothChanged() {
         if (!btEnabled) return
+        val wasConnected = btWasConnected
         val connected = btMusic.isConnected || btMusic.hasActiveSession()
-        if (!connected && audioSource == AudioSource.BLUETOOTH) {
-            audioSource = AudioSource.LOCAL
-        } else if (connected && !btWasConnected && audioSource == AudioSource.LOCAL && !music.isPlaying) {
-            // Phone just connected and nothing local is playing: show (and control) the phone's music.
-            audioSource = AudioSource.BLUETOOTH
-        }
         btWasConnected = connected
+        if (!connected && wasConnected && audioSource == AudioSource.BLUETOOTH) {
+            audioSource = AudioSource.LOCAL
+            btMusic.btSourceSelected = false
+            btPausedBySwitch = false
+            resumeBtOnReady = false
+            music.setRedirectActive(false)
+        } else if (connected && !wasConnected && audioSource == AudioSource.LOCAL && !music.isPlaying) {
+            // Phone just connected and nothing local is playing: show (and control) the phone's music.
+            switchAudioSource(AudioSource.BLUETOOTH, autoResumeBt = false, refreshBt = false)
+        } else if (audioSource == AudioSource.BLUETOOTH && resumeBtOnReady) {
+            if (btMusic.isPlaying) {
+                resumeBtOnReady = false
+                btPausedBySwitch = false
+            } else if (btMusic.startStreamingIfReady()) {
+                resumeBtOnReady = false
+                btPausedBySwitch = false
+            }
+        }
         onMusicChanged()
     }
 
@@ -457,7 +530,7 @@ class DriveService : Service() {
             btDeviceName = btMusic.deviceName,
             btHasPermission = btMusic.hasBluetoothPermission(),
             btNeedsNotificationAccess = btMusic.isConnected &&
-                !btMusic.hasActiveSession() &&
+                !btMusic.hasLiveMediaData() &&
                 !btMusic.hasNotificationAccess(),
         )
     }

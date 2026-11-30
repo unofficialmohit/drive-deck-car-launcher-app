@@ -17,6 +17,7 @@ import com.drivedeck.launcher.R
 import com.drivedeck.launcher.drive.AudioSource
 import com.drivedeck.launcher.drive.DriveState
 import com.drivedeck.launcher.drive.RepeatMode
+import com.drivedeck.launcher.drive.TrackInfo
 import com.drivedeck.launcher.music.AlbumArt
 import com.drivedeck.launcher.music.LibraryState
 import com.drivedeck.launcher.music.MusicControls
@@ -65,8 +66,8 @@ class MusicStage(
     private var artTrackId = Long.MIN_VALUE
     private var artSource: AudioSource? = null
     private var artBitmap: Bitmap? = null
-    private var shownPlaying: Boolean? = null
-    private var shownTrackId: Long? = Long.MIN_VALUE
+    private var shownPlayIcon = 0
+    private var shownTrack: TrackInfo? = UNSET_TRACK
     private var shownSource: AudioSource? = null
     private var shownModesKey = Int.MIN_VALUE
     private var shownElapsedSec = -1L
@@ -146,8 +147,8 @@ class MusicStage(
         art = null; title = null; artist = null; seek = null; elapsed = null; total = null
         play = null; shuffle = null; repeat = null; list = null; sourcePicker = null; listLabel = null; count = null
         empty = null; emptyText = null; emptyAction = null; adapter = null
-        shownPlaying = null
-        shownTrackId = Long.MIN_VALUE
+        shownPlayIcon = 0
+        shownTrack = UNSET_TRACK
         shownSource = null
         shownModesKey = Int.MIN_VALUE
         scrolledToCurrent = false
@@ -191,17 +192,22 @@ class MusicStage(
         }
         renderRightPanel(state, lastLibrary)
 
-        if (track?.id != shownTrackId) {
-            shownTrackId = track?.id
+        if (track != shownTrack) {
+            shownTrack = track
             title?.text = track?.title ?: title!!.context.getString(R.string.player_idle)
             artist?.text = track?.artist ?: ""
         }
         adapter?.setCurrent(if (isBt) Long.MIN_VALUE else (track?.id ?: Long.MIN_VALUE))
         if (!isBt && track != null && !scrolledToCurrent) scrollToCurrent()
 
-        if (shownPlaying != state.isPlaying) {
-            shownPlaying = state.isPlaying
-            play?.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        val playIcon = when {
+            isBt -> R.drawable.ic_play_pause
+            state.isPlaying -> R.drawable.ic_pause
+            else -> R.drawable.ic_play
+        }
+        if (playIcon != shownPlayIcon) {
+            shownPlayIcon = playIcon
+            play?.setImageResource(playIcon)
         }
 
         val durSec = state.durationMs / 1000
@@ -375,6 +381,8 @@ class MusicStage(
     }
 
     companion object {
+        private val UNSET_TRACK = TrackInfo(Long.MIN_VALUE, "", "", "", Long.MIN_VALUE)
+
         fun formatTime(totalSec: Long): String {
             val s = totalSec.coerceAtLeast(0)
             val h = s / 3600

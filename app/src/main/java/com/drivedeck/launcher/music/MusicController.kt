@@ -195,6 +195,15 @@ class MusicController(
 
     var transportRedirect: TransportRedirect? = null
 
+    /** Yields system media-button focus while an external source (Bluetooth) is active. */
+    fun setRedirectActive(active: Boolean) {
+        if (active) {
+            if (session.isActive) session.isActive = false
+        } else if (current != null && !session.isActive) {
+            session.isActive = true
+        }
+    }
+
     private fun redirect(): TransportRedirect? = transportRedirect?.takeIf { it.active }
 
     // ------------------------------------------------------------------ library
@@ -533,9 +542,9 @@ class MusicController(
                 .setState(state, positionMs(), if (isPlaying) 1f else 0f)
                 .build(),
         )
-        // Keep the session active once something is loaded, so media keys
-        // reach us even while paused (head units resume with "play").
-        if (current != null && !session.isActive) session.isActive = true
+        // Keep the session active while local audio is the active source, so hardware
+        // media keys reach us even while paused without intercepting Bluetooth keys.
+        if (current != null && redirect() == null && !session.isActive) session.isActive = true
     }
 
     private fun notifyChanged() = onChanged()
