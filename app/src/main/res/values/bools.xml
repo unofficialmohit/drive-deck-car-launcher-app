@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Album art is hidden on very short screens so the controls always fit. -->
+    <bool name="show_music_art">false</bool>
+</resources>

@@ -1,0 +1,386 @@
+package com.drivedeck.launcher.stage
+
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.provider.Settings
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.drivedeck.launcher.R
+import com.drivedeck.launcher.drive.AudioSource
+import com.drivedeck.launcher.drive.DriveState
+import com.drivedeck.launcher.drive.RepeatMode
+import com.drivedeck.launcher.music.AlbumArt
+import com.drivedeck.launcher.music.LibraryState
+import com.drivedeck.launcher.music.MusicControls
+import com.drivedeck.launcher.music.Track
+import com.drivedeck.launcher.music.TrackAdapter
+import com.drivedeck.launcher.ui.SegmentedView
+import com.drivedeck.launcher.ui.SliderView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Full music screen: one album cover (≤ 256 px, RGB_565, only the current
+ * one in memory), title/artist, seek bar, transport, and the library list.
+ */
+class MusicStage(
+    private val scope: CoroutineScope,
+    private val controls: () -> MusicControls?,
+    private val onAllowAccess: () -> Unit,
+    private var accent: Int,
+    private var lastState: DriveState,
+    private var lastLibrary: LibraryState,
+) : Stage(StageId.MUSIC) {
+
+    private var art: ImageView? = null
+    private var title: TextView? = null
+    private var artist: TextView? = null
+    private var seek: SliderView? = null
+    private var elapsed: TextView? = null
+    private var total: TextView? = null
+    private var play: ImageButton? = null
+    private var shuffle: ImageButton? = null
+    private var repeat: ImageButton? = null
+    private var list: RecyclerView? = null
+    private var sourcePicker: SegmentedView? = null
+    private var listLabel: TextView? = null
+    private var count: TextView? = null
+    private var empty: View? = null
+    private var emptyText: TextView? = null
+    private var emptyAction: TextView? = null
+    private var adapter: TrackAdapter? = null
+
+    private var artJob: Job? = null
+    private var artTrackId = Long.MIN_VALUE
+    private var artSource: AudioSource? = null
+    private var artBitmap: Bitmap? = null
+    private var shownPlaying: Boolean? = null
+    private var shownTrackId: Long? = Long.MIN_VALUE
+    private var shownSource: AudioSource? = null
+    private var shownModesKey = Int.MIN_VALUE
+    private var shownElapsedSec = -1L
+    private var shownTotalSec = -1L
+    private var scrolledToCurrent = false
+
+    private var colorSecondary = 0
+    private var colorMuted = 0
+
+    override fun createView(inflater: LayoutInflater, parent: ViewGroup): View {
+        val v = inflater.inflate(R.layout.stage_music, parent, false)
+        val ctx = v.context
+        colorSecondary = ContextCompat.getColor(ctx, R.color.text_secondary)
+        colorMuted = ContextCompat.getColor(ctx, R.color.text_muted)
+
+        art = v.findViewById<ImageView>(R.id.music_art).apply {
+            clipToOutline = true
+            visibility = if (ctx.resources.getBoolean(R.bool.show_music_art)) View.VISIBLE else View.GONE
+        }
+        title = v.findViewById(R.id.music_title)
+        artist = v.findViewById(R.id.music_artist)
+        elapsed = v.findViewById(R.id.music_elapsed)
+        total = v.findViewById(R.id.music_total)
+        sourcePicker = v.findViewById<SegmentedView>(R.id.music_source).apply {
+            setOptions(
+                arrayOf(
+                    ctx.getString(R.string.music_source_local),
+                    ctx.getString(R.string.music_source_bt),
+                ),
+            )
+            select(if (lastState.audioSource == AudioSource.BLUETOOTH) 1 else 0, animate = false)
+            onSelected = { i ->
+                controls()?.setAudioSource(if (i == 1) AudioSource.BLUETOOTH else AudioSource.LOCAL)
+            }
+        }
+        listLabel = v.findViewById(R.id.music_list_label)
+        count = v.findViewById(R.id.music_count)
+        empty = v.findViewById(R.id.music_empty)
+        emptyText = v.findViewById(R.id.music_empty_text)
+        emptyAction = v.findViewById(R.id.music_empty_action)
+
+        seek = v.findViewById<SliderView>(R.id.music_seek).apply {
+            min = 0
+            max = 1
+            step = 1
+            onChange = { sec -> showElapsed(sec.toLong()) }
+            onRelease = { sec -> controls()?.seekTo(sec * 1000L) }
+        }
+        play = v.findViewById<ImageButton>(R.id.music_play).apply { setOnClickListener { controls()?.playPause() } }
+        v.findViewById<View>(R.id.music_prev).setOnClickListener { controls()?.previous() }
+        v.findViewById<View>(R.id.music_next).setOnClickListener { controls()?.next() }
+        shuffle = v.findViewById<ImageButton>(R.id.music_shuffle).apply { setOnClickListener { controls()?.toggleShuffle() } }
+        repeat = v.findViewById<ImageButton>(R.id.music_repeat).apply { setOnClickListener { controls()?.cycleRepeat() } }
+
+        adapter = TrackAdapter { id -> controls()?.playTrack(id) }
+        list = v.findViewById<RecyclerView>(R.id.music_list).apply {
+            layoutManager = LinearLayoutManager(ctx)
+            adapter = this@MusicStage.adapter
+            setHasFixedSize(true)
+            itemAnimator = null // no change flashes; calm list
+        }
+
+        onAccent(accent)
+        setLibrary(lastLibrary)
+        render(lastState)
+        return v
+    }
+
+    override fun onDestroyView() {
+        artJob?.cancel()
+        artJob = null
+        art?.setImageDrawable(null)
+        artBitmap = null // only reference → collectible
+        artTrackId = Long.MIN_VALUE
+        artSource = null
+        list?.adapter = null
+        art = null; title = null; artist = null; seek = null; elapsed = null; total = null
+        play = null; shuffle = null; repeat = null; list = null; sourcePicker = null; listLabel = null; count = null
+        empty = null; emptyText = null; emptyAction = null; adapter = null
+        shownPlaying = null
+        shownTrackId = Long.MIN_VALUE
+        shownSource = null
+        shownModesKey = Int.MIN_VALUE
+        scrolledToCurrent = false
+        shownElapsedSec = -1
+        shownTotalSec = -1
+    }
+
+    // ------------------------------------------------------------------ input from activity
+
+    fun onAccent(color: Int) {
+        accent = color
+        play?.backgroundTintList = ColorStateList.valueOf(color)
+        seek?.activeColor = color
+        adapter?.setAccent(color)
+        renderModes(lastState)
+    }
+
+    fun setLibrary(lib: LibraryState) {
+        lastLibrary = lib
+        val a = adapter ?: return
+        a.submit(lib.tracks)
+        renderRightPanel(lastState, lib)
+        if (lastState.audioSource == AudioSource.LOCAL) scrollToCurrent()
+    }
+
+    fun render(state: DriveState) {
+        lastState = state
+        val track = state.track
+        if (title == null) return
+
+        val isBt = state.audioSource == AudioSource.BLUETOOTH
+        sourcePicker?.visibility = if (state.btEnabled) View.VISIBLE else View.GONE
+        if (state.audioSource != shownSource) {
+            shownSource = state.audioSource
+            sourcePicker?.select(if (isBt) 1 else 0, animate = true)
+            val modeVis = if (isBt) View.INVISIBLE else View.VISIBLE
+            shuffle?.visibility = modeVis
+            repeat?.visibility = modeVis
+            shuffle?.isEnabled = !isBt
+            repeat?.isEnabled = !isBt
+        }
+        renderRightPanel(state, lastLibrary)
+
+        if (track?.id != shownTrackId) {
+            shownTrackId = track?.id
+            title?.text = track?.title ?: title!!.context.getString(R.string.player_idle)
+            artist?.text = track?.artist ?: ""
+        }
+        adapter?.setCurrent(if (isBt) Long.MIN_VALUE else (track?.id ?: Long.MIN_VALUE))
+        if (!isBt && track != null && !scrolledToCurrent) scrollToCurrent()
+
+        if (shownPlaying != state.isPlaying) {
+            shownPlaying = state.isPlaying
+            play?.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        }
+
+        val durSec = state.durationMs / 1000
+        val posSec = state.positionMs / 1000
+        seek?.max = durSec.toInt().coerceAtLeast(1)
+        seek?.setValue(posSec.toInt())
+        if (seek?.isDragging != true) showElapsed(posSec)
+        if (durSec != shownTotalSec) {
+            shownTotalSec = durSec
+            total?.text = formatTime(durSec)
+        }
+
+        renderModes(state)
+        loadArt(state)
+    }
+
+    private fun renderRightPanel(state: DriveState, lib: LibraryState) {
+        val ctx = count?.context ?: return
+        if (state.audioSource == AudioSource.BLUETOOTH) {
+            listLabel?.setText(R.string.music_source_bt)
+            count?.text = state.btDeviceName ?: ""
+            list?.visibility = View.INVISIBLE
+            empty?.visibility = View.VISIBLE
+            when {
+                !state.btHasPermission -> {
+                    emptyText?.setText(R.string.music_bt_no_permission)
+                    emptyAction?.visibility = View.VISIBLE
+                    emptyAction?.setText(R.string.music_allow)
+                    emptyAction?.setOnClickListener { onAllowAccess() }
+                }
+                !state.btConnected -> {
+                    emptyText?.setText(R.string.music_bt_disconnected)
+                    emptyAction?.visibility = View.GONE
+                }
+                state.btNeedsNotificationAccess -> {
+                    emptyText?.setText(R.string.music_bt_need_notif)
+                    emptyAction?.visibility = View.VISIBLE
+                    emptyAction?.setText(R.string.music_bt_allow_notif)
+                    emptyAction?.setOnClickListener {
+                        try {
+                            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+                else -> {
+                    emptyText?.text = if (!state.btDeviceName.isNullOrBlank()) {
+                        ctx.getString(R.string.music_bt_streaming, state.btDeviceName)
+                    } else {
+                        ctx.getString(R.string.music_bt_streaming_plain)
+                    }
+                    emptyAction?.visibility = View.GONE
+                }
+            }
+            return
+        }
+
+        listLabel?.setText(R.string.music_library)
+        count?.text = if (lib.status == LibraryState.Status.READY) {
+            ctx.resources.getQuantityString(R.plurals.music_count, lib.tracks.size, lib.tracks.size)
+        } else ""
+
+        val (text, action) = when {
+            lib.status == LibraryState.Status.NO_PERMISSION -> R.string.music_no_permission to R.string.music_allow
+            lib.status == LibraryState.Status.SCANNING && lib.tracks.isEmpty() -> R.string.music_scanning to 0
+            lib.tracks.isEmpty() -> R.string.music_empty to R.string.music_rescan
+            else -> 0 to 0
+        }
+        empty?.visibility = if (text != 0) View.VISIBLE else View.GONE
+        list?.visibility = if (text != 0) View.INVISIBLE else View.VISIBLE
+        if (text != 0) emptyText?.setText(text)
+        emptyAction?.visibility = if (action != 0) View.VISIBLE else View.GONE
+        if (action != 0) {
+            emptyAction?.setText(action)
+            emptyAction?.setOnClickListener {
+                if (lib.status == LibraryState.Status.NO_PERMISSION) onAllowAccess() else controls()?.rescan()
+            }
+        }
+    }
+
+    /** onTrimMemory: drop the cover (it reloads next time the track changes or the screen opens). */
+    fun dropArt() {
+        artJob?.cancel()
+        art?.let { showPlaceholder(it) }
+        artBitmap = null
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun renderModes(state: DriveState) {
+        // Runs every second while playing: only allocate tints when something changed.
+        val key = (if (state.shuffle) 1 else 0) + state.repeat.ordinal * 2 + accent * 8
+        if (key == shownModesKey) return
+        shownModesKey = key
+        shuffle?.imageTintList = ColorStateList.valueOf(if (state.shuffle) accent else colorSecondary)
+        repeat?.setImageResource(if (state.repeat == RepeatMode.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
+        repeat?.imageTintList = ColorStateList.valueOf(if (state.repeat != RepeatMode.OFF) accent else colorSecondary)
+    }
+
+    private fun showElapsed(sec: Long) {
+        if (sec == shownElapsedSec) return
+        shownElapsedSec = sec
+        elapsed?.text = formatTime(sec)
+    }
+
+    private fun scrollToCurrent() {
+        val id = lastState.track?.id ?: return
+        val i = adapter?.indexOf(id) ?: -1
+        if (i < 0) return
+        (list?.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(i, 0)
+        scrolledToCurrent = true
+    }
+
+    private fun loadArt(state: DriveState) {
+        val view = art ?: return
+        if (view.visibility != View.VISIBLE) return
+        val track = state.track
+        val id = track?.id ?: Long.MIN_VALUE
+        if (id == artTrackId && state.audioSource == artSource) {
+            // Same Bluetooth track, but the phone may have sent its cover just now.
+            if (state.audioSource == AudioSource.BLUETOOTH) {
+                val late = controls()?.bluetoothArt()
+                if (late != null && late !== artBitmap) {
+                    artBitmap = late
+                    view.setPadding(0, 0, 0, 0)
+                    view.imageTintList = null
+                    view.scaleType = ImageView.ScaleType.CENTER_CROP
+                    view.setImageBitmap(late)
+                }
+            }
+            return
+        }
+        artTrackId = id
+        artSource = state.audioSource
+        artJob?.cancel()
+        showPlaceholder(view)
+        if (track == null) return
+        if (state.audioSource == AudioSource.BLUETOOTH) {
+            val bmp = controls()?.bluetoothArt()
+            if (bmp != null) {
+                artBitmap = bmp
+                view.setPadding(0, 0, 0, 0)
+                view.imageTintList = null
+                view.scaleType = ImageView.ScaleType.CENTER_CROP
+                view.setImageBitmap(bmp)
+            }
+            return
+        }
+        val localTrack = Track(track.id, track.title, track.artist, track.album, track.albumId, 0)
+        val ctx = view.context.applicationContext
+        artJob = scope.launch {
+            val bmp = withContext(Dispatchers.IO) { AlbumArt.load(ctx, localTrack) }
+            val target = art
+            if (bmp != null && target != null && artTrackId == id && artSource == AudioSource.LOCAL) {
+                artBitmap = bmp // replaces the previous one: only one cover in memory
+                target.setPadding(0, 0, 0, 0)
+                target.imageTintList = null
+                target.scaleType = ImageView.ScaleType.CENTER_CROP
+                target.setImageBitmap(bmp)
+            }
+        }
+    }
+
+    private fun showPlaceholder(view: ImageView) {
+        artBitmap = null
+        val pad = (view.layoutParams.width * 0.36f).toInt()
+        view.setPadding(pad, pad, pad, pad)
+        view.scaleType = ImageView.ScaleType.FIT_CENTER
+        view.imageTintList = ColorStateList.valueOf(colorMuted)
+        view.setImageResource(R.drawable.ic_music)
+    }
+
+    companion object {
+        fun formatTime(totalSec: Long): String {
+            val s = totalSec.coerceAtLeast(0)
+            val h = s / 3600
+            val m = (s % 3600) / 60
+            val sec = s % 60
+            return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+        }
+    }
+}

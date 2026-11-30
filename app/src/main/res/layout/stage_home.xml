@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/stage_padding"
+    android:paddingTop="@dimen/stage_padding"
+    android:paddingEnd="@dimen/stage_padding"
+    android:paddingBottom="@dimen/gutter">
+
+    <!-- Time + date, centred (both ways) in the space above the cards. -->
+    <LinearLayout
+        android:id="@+id/home_clock_box"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <TextClock
+            android:id="@+id/home_time"
+            style="@style/Deck.Text.ClockLarge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:format12Hour="h:mm"
+            android:format24Hour="HH:mm"
+            android:gravity="center" />
+
+        <TextClock
+            android:id="@+id/home_date"
+            style="@style/Deck.Text.Label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:format12Hour="EEEE · d MMMM"
+            android:format24Hour="EEEE · d MMMM"
+            android:gravity="center" />
+    </LinearLayout>
+
+    <!-- Favourite apps (Settings → Favourite apps), centred; hidden when none. -->
+    <LinearLayout
+        android:id="@+id/home_favs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:visibility="gone" />
+
+    <!-- Cards: tile_height tall (capped), right above the bottom padding. -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/tile_gap">
+
+        <com.drivedeck.launcher.ui.CappedRow
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:maxHeight="@dimen/tile_height">
+
+            <include
+                android:id="@+id/tile_map"
+                layout="@layout/view_home_tile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+
+            <Space
+                android:layout_width="@dimen/tile_gap"
+                android:layout_height="match_parent" />
+
+            <include
+                android:id="@+id/tile_music"
+                layout="@layout/view_home_tile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+
+            <Space
+                android:id="@+id/tile_bluetooth_gap"
+                android:layout_width="@dimen/tile_gap"
+                android:layout_height="match_parent" />
+
+            <include
+                android:id="@+id/tile_bluetooth"
+                layout="@layout/view_home_tile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </com.drivedeck.launcher.ui.CappedRow>
+    </FrameLayout>
+</LinearLayout>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 1024x600 (mdpi) class head units -->
+    <dimen name="gutter">12dp</dimen>
+    <dimen name="panel_padding">20dp</dimen>
+    <dimen name="stage_padding">28dp</dimen>
+    <dimen name="corner_panel">14dp</dimen>
+    <dimen name="hairline">1dp</dimen>
+    <dimen name="accent_edge">2dp</dimen>
+
+    <dimen name="dock_height">72dp</dimen>
+    <dimen name="dock_icon">26dp</dimen>
+    <dimen name="dock_underline_width">18dp</dimen>
+    <dimen name="dock_underline_height">2dp</dimen>
+    <dimen name="touch_target">64dp</dimen>
+    <dimen name="player_icon_padding">20dp</dimen>
+
+    <dimen name="text_speed">120sp</dimen>
+    <dimen name="text_clock_large">128sp</dimen>
+    <dimen name="text_title">20sp</dimen>
+    <dimen name="text_body">16sp</dimen>
+    <dimen name="text_small">14sp</dimen>
+    <dimen name="text_label">12sp</dimen>
+
+    <dimen name="tile_height">136dp</dimen>
+    <dimen name="tile_gap">12dp</dimen>
+    <dimen name="tile_icon">30dp</dimen>
+    <dimen name="road_strip_height">110dp</dimen>
+    <dimen name="gps_dot">8dp</dimen>
+    <dimen name="tile_padding">20dp</dimen>
+    <dimen name="text_onboarding_title">30sp</dimen>
+    <dimen name="row_padding">10dp</dimen>
+    <dimen name="stage_padding_settings">12dp</dimen>
+    <dimen name="music_art">150dp</dimen>
+    <dimen name="music_play_size">72dp</dimen>
+    <dimen name="app_cell_height">112dp</dimen>
+    <dimen name="app_cell_width">112dp</dimen>
+    <dimen name="dock_tab_width">66dp</dimen>
+    <dimen name="fav_cell_width">88dp</dimen>
+    <dimen name="fav_icon">44dp</dimen>
+</resources>

@@ -1,0 +1,149 @@
+{
+  "_comment": "Mapsforge v5 offline vector maps. URLs and byte sizes verified with HTTP HEAD on 2026-11-30. Source: https://download.mapsforge.org/maps/v5/ (OSM data, ODbL).",
+  "regions": [
+    {
+      "group": "India",
+      "name": "India · Northern zone",
+      "url": "https://download.mapsforge.org/maps/v5/asia/india/northern-zone.map",
+      "size": 217782259
+    },
+    {
+      "group": "India",
+      "name": "India · Central zone",
+      "url": "https://download.mapsforge.org/maps/v5/asia/india/central-zone.map",
+      "size": 331095995
+    },
+    {
+      "group": "India",
+      "name": "India · Eastern zone",
+      "url": "https://download.mapsforge.org/maps/v5/asia/india/eastern-zone.map",
+      "size": 222254830
+    },
+    {
+      "group": "India",
+      "name": "India · North-Eastern zone",
+      "url": "https://download.mapsforge.org/maps/v5/asia/india/north-eastern-zone.map",
+      "size": 122382938
+    },
+    {
+      "group": "India",
+      "name": "India · Southern zone",
+      "url": "https://download.mapsforge.org/maps/v5/asia/india/southern-zone.map",
+      "size": 545560318
+    },
+    {
+      "group": "India",
+      "name": "India · Western zone",
+      "url": "https://download.mapsforge.org/maps/v5/asia/india/western-zone.map",
+      "size": 213018151
+    },
+    {
+      "group": "India",
+      "name": "India · Whole country",
+      "url": "https://download.mapsforge.org/maps/v5/asia/india.map",
+      "size": 1627329123
+    },
+    {
+      "group": "Asia",
+      "name": "Bangladesh",
+      "url": "https://download.mapsforge.org/maps/v5/asia/bangladesh.map",
+      "size": 419264166
+    },
+    {
+      "group": "Asia",
+      "name": "Nepal",
+      "url": "https://download.mapsforge.org/maps/v5/asia/nepal.map",
+      "size": 396510792
+    },
+    {
+      "group": "Asia",
+      "name": "Sri Lanka",
+      "url": "https://download.mapsforge.org/maps/v5/asia/sri-lanka.map",
+      "size": 144275373
+    },
+    {
+      "group": "Asia",
+      "name": "Bhutan",
+      "url": "https://download.mapsforge.org/maps/v5/asia/bhutan.map",
+      "size": 24350098
+    },
+    {
+      "group": "Asia",
+      "name": "Pakistan",
+      "url": "https://download.mapsforge.org/maps/v5/asia/pakistan.map",
+      "size": 198438075
+    },
+    {
+      "group": "Asia",
+      "name": "GCC States (UAE, Saudi Arabia, Qatar…)",
+      "url": "https://download.mapsforge.org/maps/v5/asia/gcc-states.map",
+      "size": 327938747
+    },
+    {
+      "group": "Asia",
+      "name": "Thailand",
+      "url": "https://download.mapsforge.org/maps/v5/asia/thailand.map",
+      "size": 313204586
+    },
+    {
+      "group": "Asia",
+      "name": "Malaysia, Singapore, Brunei",
+      "url": "https://download.mapsforge.org/maps/v5/asia/malaysia-singapore-brunei.map",
+      "size": 227866983
+    },
+    {
+      "group": "Asia",
+      "name": "Vietnam",
+      "url": "https://download.mapsforge.org/maps/v5/asia/vietnam.map",
+      "size": 291053522
+    },
+    {
+      "group": "Europe",
+      "name": "Switzerland",
+      "url": "https://download.mapsforge.org/maps/v5/europe/switzerland.map",
+      "size": 334266727
+    },
+    {
+      "group": "Europe",
+      "name": "Austria",
+      "url": "https://download.mapsforge.org/maps/v5/europe/austria.map",
+      "size": 554110376
+    },
+    {
+      "group": "Europe",
+      "name": "Netherlands",
+      "url": "https://download.mapsforge.org/maps/v5/europe/netherlands.map",
+      "size": 946462172
+    },
+    {
+      "group": "Europe",
+      "name": "Portugal",
+      "url": "https://download.mapsforge.org/maps/v5/europe/portugal.map",
+      "size": 382705505
+    },
+    {
+      "group": "Europe",
+      "name": "Great Britain",
+      "url": "https://download.mapsforge.org/maps/v5/europe/great-britain.map",
+      "size": 1647208232
+    },
+    {
+      "group": "North America",
+      "name": "Mexico",
+      "url": "https://download.mapsforge.org/maps/v5/north-america/mexico.map",
+      "size": 719418229
+    },
+    {
+      "group": "North America",
+      "name": "US Northeast",
+      "url": "https://download.mapsforge.org/maps/v5/north-america/us-northeast.map",
+      "size": 1234363207
+    },
+    {
+      "group": "Test",
+      "name": "Monaco (tiny, for testing)",
+      "url": "https://download.mapsforge.org/maps/v5/europe/monaco.map",
+      "size": 354495
+    }
+  ]
+}

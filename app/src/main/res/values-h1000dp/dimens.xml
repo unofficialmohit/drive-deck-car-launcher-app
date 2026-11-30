@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 1920x1080 at mdpi and other very tall layouts -->
+    <dimen name="gutter">20dp</dimen>
+    <dimen name="panel_padding">32dp</dimen>
+    <dimen name="stage_padding">48dp</dimen>
+    <dimen name="dock_height">96dp</dimen>
+    <dimen name="dock_icon">32dp</dimen>
+    <dimen name="text_speed">160sp</dimen>
+    <dimen name="text_clock_large">200sp</dimen>
+    <dimen name="text_title">26sp</dimen>
+    <dimen name="text_body">18sp</dimen>
+    <dimen name="text_label">13sp</dimen>
+    <dimen name="tile_height">220dp</dimen>
+    <dimen name="tile_gap">20dp</dimen>
+    <dimen name="road_strip_height">200dp</dimen>
+    <dimen name="text_onboarding_title">42sp</dimen>
+    <dimen name="row_padding">14dp</dimen>
+    <dimen name="stage_padding_settings">32dp</dimen>
+    <dimen name="music_art">320dp</dimen>
+    <dimen name="music_play_size">96dp</dimen>
+    <dimen name="app_cell_height">140dp</dimen>
+    <dimen name="app_cell_width">136dp</dimen>
+    <dimen name="dock_tab_width">96dp</dimen>
+    <dimen name="fav_cell_width">116dp</dimen>
+    <dimen name="fav_icon">60dp</dimen>
+</resources>

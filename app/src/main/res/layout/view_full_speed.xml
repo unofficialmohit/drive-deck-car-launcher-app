@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full-screen speedometer. Tap anywhere (or Back) to close. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background">
+
+    <com.drivedeck.launcher.ui.SpeedGaugeView
+        android:id="@+id/full_gauge"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="@dimen/stage_padding"
+        android:layout_marginBottom="72dp"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/full_heading"
+        style="@style/Deck.Text.Label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="32dp"
+        android:fontFeatureSettings="tnum"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/full_gps"
+        style="@style/Deck.Text.Label.Muted"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="@dimen/stage_padding" />
+
+    <TextView
+        style="@style/Deck.Text.Label.Muted"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="@dimen/stage_padding"
+        android:text="@string/full_tap_to_close" />
+</FrameLayout>

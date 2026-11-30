@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:padding="@dimen/gutter">
+
+        <!-- ===================== DRIVE PANEL (~32%) ===================== -->
+        <LinearLayout
+            android:id="@+id/drive_panel"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="32"
+            android:orientation="vertical"
+            android:padding="@dimen/panel_padding">
+
+            <!-- Status row: GPS dot + state | clock. Tapping it re-opens
+                 permissions when location access is missing. -->
+            <LinearLayout
+                android:id="@+id/gps_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:minHeight="32dp"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/gps_dot"
+                    android:layout_width="@dimen/gps_dot"
+                    android:layout_height="@dimen/gps_dot"
+                    android:background="@drawable/dot"
+                    android:backgroundTint="@color/text_muted" />
+
+                <TextView
+                    android:id="@+id/gps_label"
+                    style="@style/Deck.Text.Label.Muted"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:text="@string/gps_searching" />
+
+                <TextClock
+                    android:id="@+id/panel_clock"
+                    style="@style/Deck.Text.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:format12Hour="h:mm a"
+                    android:format24Hour="HH:mm"
+                    android:textColor="@color/text_primary" />
+            </LinearLayout>
+
+            <!-- Hero: glow + arc gauge + digits + unit -->
+            <com.drivedeck.launcher.ui.SpeedGaugeView
+                android:id="@+id/speed_gauge"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/heading"
+                style="@style/Deck.Text.Label"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center"
+                android:text="@string/heading_placeholder" />
+
+            <com.drivedeck.launcher.ui.RoadStripView
+                android:id="@+id/road_strip"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/road_strip_height"
+                android:layout_marginTop="10dp"
+                android:importantForAccessibility="no" />
+        </LinearLayout>
+
+        <Space
+            android:id="@+id/panel_gap"
+            android:layout_width="@dimen/gutter"
+            android:layout_height="match_parent" />
+
+        <!-- ===================== STAGE + DOCK (~68%) ===================== -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="68"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:id="@+id/stage_host"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <View
+                android:id="@+id/dock_hairline"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/hairline"
+                android:background="@color/hairline" />
+
+            <!-- Dock: tabs have a fixed width per screen class (values-h*),
+                 player controls are fixed 64dp targets, and the title takes
+                 what is left, so a narrow dock clips the title, never a button,
+                 and a wide dock doesn't scatter the tabs. -->
+            <LinearLayout
+                android:id="@+id/dock"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/dock_height"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <com.drivedeck.launcher.ui.DockTabView
+                    android:id="@+id/tab_home"
+                    android:layout_width="@dimen/dock_tab_width"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/tab_home"
+                    android:src="@drawable/ic_home" />
+
+                <com.drivedeck.launcher.ui.DockTabView
+                    android:id="@+id/tab_map"
+                    android:layout_width="@dimen/dock_tab_width"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/tab_map"
+                    android:src="@drawable/ic_map" />
+
+                <com.drivedeck.launcher.ui.DockTabView
+                    android:id="@+id/tab_music"
+                    android:layout_width="@dimen/dock_tab_width"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/tab_music"
+                    android:src="@drawable/ic_music" />
+
+                <com.drivedeck.launcher.ui.DockTabView
+                    android:id="@+id/tab_apps"
+                    android:layout_width="@dimen/dock_tab_width"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/tab_apps"
+                    android:src="@drawable/ic_apps" />
+
+                <com.drivedeck.launcher.ui.DockTabView
+                    android:id="@+id/tab_settings"
+                    android:layout_width="@dimen/dock_tab_width"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/tab_settings"
+                    android:src="@drawable/ic_settings" />
+
+                <View
+                    android:layout_width="@dimen/hairline"
+                    android:layout_height="28dp"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="@color/hairline" />
+
+                <!-- Mini player (wired to DriveService in phase 4) -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:gravity="center_vertical"
+                    android:orientation="vertical"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="8dp">
+
+                    <TextView
+                        android:id="@+id/mini_title"
+                        style="@style/Deck.Text.Small"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="marquee"
+                        android:gravity="center"
+                        android:marqueeRepeatLimit="2"
+                        android:singleLine="true"
+                        android:text="@string/player_idle" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:orientation="horizontal">
+
+                        <ImageButton
+                            android:id="@+id/mini_prev"
+                            style="@style/Deck.IconButton"
+                            android:layout_height="36dp"
+                            android:contentDescription="@string/player_prev"
+                            android:padding="6dp"
+                            android:src="@drawable/ic_prev" />
+
+                        <ImageButton
+                            android:id="@+id/mini_play"
+                            style="@style/Deck.IconButton"
+                            android:layout_height="36dp"
+                            android:contentDescription="@string/player_play"
+                            android:padding="6dp"
+                            android:src="@drawable/ic_play" />
+
+                        <ImageButton
+                            android:id="@+id/mini_next"
+                            style="@style/Deck.IconButton"
+                            android:layout_height="36dp"
+                            android:contentDescription="@string/player_next"
+                            android:padding="6dp"
+                            android:src="@drawable/ic_next" />
+
+                        <!-- "+2": speed-based volume boost, hidden when 0 -->
+                        <TextView
+                            android:id="@+id/mini_boost"
+                            style="@style/Deck.Text.Label"
+                            android:layout_width="wrap_content"
+                            android:layout_height="24dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_boost_pill"
+                            android:fontFeatureSettings="tnum"
+                            android:gravity="center"
+                            android:minWidth="36dp"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Full-screen speedometer / clock (built on demand, removed on close). -->
+    <FrameLayout
+        android:id="@+id/fullscreen_host"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:focusable="true"
+        android:soundEffectsEnabled="false"
+        android:visibility="gone" />
+
+    <ViewStub
+        android:id="@+id/onboarding_stub"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:inflatedId="@+id/onboarding"
+        android:layout="@layout/view_onboarding" />
+</FrameLayout>

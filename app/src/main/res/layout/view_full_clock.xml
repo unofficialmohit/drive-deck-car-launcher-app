@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full-screen clock. Tap anywhere (or Back) to close. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <TextClock
+            android:id="@+id/full_time"
+            style="@style/Deck.Text.ClockLarge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center" />
+
+        <TextClock
+            android:id="@+id/full_date"
+            style="@style/Deck.Text.Label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:format12Hour="EEEE · d MMMM"
+            android:format24Hour="EEEE · d MMMM"
+            android:gravity="center"
+            android:textSize="20sp" />
+    </LinearLayout>
+
+    <TextView
+        style="@style/Deck.Text.Label.Muted"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="@dimen/stage_padding"
+        android:text="@string/full_tap_to_close" />
+</FrameLayout>

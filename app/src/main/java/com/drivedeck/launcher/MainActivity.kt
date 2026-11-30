@@ -1,0 +1,661 @@
+package com.drivedeck.launcher
+
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.res.ColorStateList
+import android.os.Bundle
+import android.os.IBinder
+import android.os.SystemClock
+import android.provider.Settings as SystemSettings
+import android.view.View
+import android.view.ViewStub
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.TextClock
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.drivedeck.launcher.accent.AccentEngine
+import com.drivedeck.launcher.drive.DriveService
+import com.drivedeck.launcher.drive.DriveState
+import com.drivedeck.launcher.drive.GpsStatus
+import com.drivedeck.launcher.drive.SpeedEstimator
+import com.drivedeck.launcher.music.LibraryState
+import com.drivedeck.launcher.music.MusicControls
+import com.drivedeck.launcher.maps.MapImport
+import com.drivedeck.launcher.apps.IconCache
+import com.drivedeck.launcher.map.MapEngine
+import com.drivedeck.launcher.stage.AppsStage
+import com.drivedeck.launcher.stage.FavouritesStage
+import com.drivedeck.launcher.stage.HomeStage
+import com.drivedeck.launcher.stage.MapStage
+import com.drivedeck.launcher.stage.MusicStage
+import com.drivedeck.launcher.stage.OfflineMapsStage
+import com.drivedeck.launcher.settings.Settings
+import com.drivedeck.launcher.settings.SettingsRepository
+import com.drivedeck.launcher.settings.Units
+import com.drivedeck.launcher.stage.SettingsStage
+import com.drivedeck.launcher.stage.Stage
+import com.drivedeck.launcher.stage.StageHost
+import com.drivedeck.launcher.stage.StageId
+import com.drivedeck.launcher.ui.DockTabView
+import com.drivedeck.launcher.ui.Fonts
+import com.drivedeck.launcher.ui.FullScreenOverlay
+import com.drivedeck.launcher.ui.Motion
+import com.drivedeck.launcher.ui.PanelDrawable
+import com.drivedeck.launcher.ui.RoadStripView
+import com.drivedeck.launcher.ui.SpeedGaugeView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/**
+ * The only Activity. Plain android.app.Activity (no AppCompat / Fragment
+ * libraries) to keep the home screen's memory footprint small.
+ */
+class MainActivity : Activity() {
+
+    private val scope = MainScope()
+
+    private lateinit var stageHost: StageHost
+    private lateinit var panelBackground: PanelDrawable
+    private lateinit var tabs: Array<DockTabView>
+    private lateinit var onboarding: Onboarding
+
+    private lateinit var speedGauge: SpeedGaugeView
+    private lateinit var fullScreen: FullScreenOverlay
+    private lateinit var roadStrip: RoadStripView
+    private lateinit var gpsDot: View
+    private lateinit var gpsLabel: TextView
+    private lateinit var headingLabel: TextView
+    private lateinit var panelClock: TextClock
+
+    private lateinit var settingsRepo: SettingsRepository
+    private var settings = Settings()
+    private var lastSpeedKmh: Float? = null
+
+    // Accent engine state
+    private val argb = ArgbEvaluator()
+    private lateinit var palette: IntArray
+    private var copper = 0
+    private var accentNow = 0
+    private var accentTarget = 0
+    private var accentAnimator: ValueAnimator? = null
+    private var lastAccentFrame = 0L
+
+    // Last rendered values, so views are touched only when something changed.
+    private var shownStatus: GpsStatus? = null
+    private var shownAccuracy = -1
+    private var shownHeading = Int.MIN_VALUE
+
+    private lateinit var miniTitle: TextView
+    private lateinit var miniPlay: ImageButton
+    private lateinit var miniBoost: TextView
+    private var shownBoost = 0
+    private var shownMiniTrackId: Long? = Long.MIN_VALUE
+    private var shownMiniPlaying: Boolean? = null
+
+    private var lastState = DriveState()
+    private var lastLibrary = LibraryState()
+
+    private var bound = false
+    private var collectJob: Job? = null
+    private var controls: MusicControls? = null
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val binder = service as? DriveService.DriveBinder ?: return
+            controls = binder.controls
+            collectJob?.cancel()
+            collectJob = scope.launch {
+                launch { binder.library.collect { onLibrary(it) } }
+                binder.state.collect { render(it) }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            controls = null
+            collectJob?.cancel()
+            collectJob = null
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(R.layout.activity_main)
+        Fonts.applyTo(findViewById(R.id.content))
+
+        panelBackground = PanelDrawable(this)
+        findViewById<View>(R.id.drive_panel).background = panelBackground
+
+        speedGauge = findViewById(R.id.speed_gauge)
+        fullScreen = FullScreenOverlay(findViewById(R.id.fullscreen_host))
+        speedGauge.contentDescription = getString(R.string.full_speed_open)
+        speedGauge.setOnClickListener { openFullSpeed() }
+        roadStrip = findViewById(R.id.road_strip)
+        gpsDot = findViewById(R.id.gps_dot)
+        gpsLabel = findViewById(R.id.gps_label)
+        headingLabel = findViewById(R.id.heading)
+        panelClock = findViewById(R.id.panel_clock)
+        findViewById<View>(R.id.gps_row).setOnClickListener { onGpsRowTapped() }
+
+        miniTitle = findViewById(R.id.mini_title)
+        miniPlay = findViewById(R.id.mini_play)
+        miniBoost = findViewById(R.id.mini_boost)
+        miniPlay.setOnClickListener {
+            // Nothing to play yet (empty library / no permission): show the Music screen, which explains why.
+            if (lastState.track == null && lastLibrary.tracks.isEmpty()) navigate(StageId.MUSIC, animate = true)
+            else controls?.playPause()
+        }
+        findViewById<View>(R.id.mini_prev).setOnClickListener { controls?.previous() }
+        findViewById<View>(R.id.mini_next).setOnClickListener { controls?.next() }
+
+        // Order must match StageId.dockIndex.
+        tabs = arrayOf(
+            findViewById(R.id.tab_home),
+            findViewById(R.id.tab_map),
+            findViewById(R.id.tab_music),
+            findViewById(R.id.tab_apps),
+            findViewById(R.id.tab_settings),
+        )
+        val tabTargets = arrayOf(StageId.HOME, StageId.MAP, StageId.MUSIC, StageId.APPS, StageId.SETTINGS)
+        tabs.forEachIndexed { i, tab -> tab.setOnClickListener { navigate(tabTargets[i], animate = true) } }
+
+        stageHost = StageHost(findViewById<FrameLayout>(R.id.stage_host), ::createStage)
+
+        copper = ContextCompat.getColor(this, R.color.accent_copper)
+        palette = intArrayOf(
+            ContextCompat.getColor(this, R.color.speed_jade),
+            ContextCompat.getColor(this, R.color.speed_glacier),
+            ContextCompat.getColor(this, R.color.speed_ember),
+            ContextCompat.getColor(this, R.color.speed_signal),
+        )
+        accentNow = copper
+        accentTarget = copper
+        applyAccent(copper)
+
+        settingsRepo = SettingsRepository.get(this)
+        applySettings(settingsRepo.current)
+        scope.launch { settingsRepo.settings.collect { applySettings(it) } }
+
+        val restored = savedInstanceState?.getString(KEY_STAGE)
+            ?.let { name -> StageId.values().firstOrNull { it.name == name } }
+        navigate(restored ?: StageId.HOME, animate = false)
+
+        onboarding = Onboarding(this, findViewById<ViewStub>(R.id.onboarding_stub)) { connectService() }
+        if (Onboarding.shouldShow(this)) onboarding.show()
+
+        render(DriveState())
+        enterImmersive()
+    }
+
+    private fun createStage(id: StageId): Stage = when (id) {
+        StageId.HOME -> HomeStage(
+            use24h = settings.use24h,
+            navigate = { navigate(it, animate = true) },
+            openBluetooth = ::openBluetooth,
+            openClock = { fullScreen.showClock(settings.use24h) },
+            parentScope = scope,
+            favourites = settings.favouriteApps,
+            openApp = { com.drivedeck.launcher.apps.AppLauncher.open(this, it) },
+            lastState = lastState,
+        )
+        StageId.MAP -> MapStage(
+            application, scope, { navigate(StageId.OFFLINE_MAPS, animate = true) }, accentNow, lastState,
+            onFullscreen = ::setMapFullscreen,
+        )
+        StageId.MUSIC -> MusicStage(
+            scope, { controls }, { onboarding.show() }, accentNow, lastState, lastLibrary,
+        )
+        StageId.APPS -> AppsStage(scope)
+        StageId.SETTINGS -> SettingsStage(
+            settingsRepo, scope, { navigate(StageId.OFFLINE_MAPS, animate = true) }, { accentNow },
+            openFavourites = { navigate(StageId.FAVOURITES, animate = true) },
+        )
+        StageId.FAVOURITES -> FavouritesStage(scope, settingsRepo, accentNow)
+        StageId.OFFLINE_MAPS -> OfflineMapsStage(scope, settingsRepo, ::pickMapFile, accentNow)
+    }
+
+    // ------------------------------------------------------------------ full screen
+
+    private fun openFullSpeed() {
+        fullScreen.showSpeed()
+        fullScreen.gauge?.apply {
+            accent = accentNow
+            unitLabel = getString(if (settings.useMph) R.string.unit_mph else R.string.unit_kmh)
+            maxValue = if (settings.useMph) 120f else 180f
+        }
+        renderFullSpeed(lastState)
+    }
+
+    /** Mirrors the drive panel onto the full-screen gauge (same values, bigger). */
+    private fun renderFullSpeed(state: DriveState) {
+        if (fullScreen.kind != FullScreenOverlay.Kind.SPEED) return
+        fullScreen.gauge?.apply {
+            setSpeed(state.speedKmh?.let { Units.display(it, settings.useMph) })
+            held = state.speedHeld
+        }
+        fullScreen.heading?.text = headingLabel.text
+        fullScreen.gps?.text = gpsLabel.text
+    }
+
+    /** Home's Bluetooth tile: Music screen with the phone as the source. */
+    private fun openBluetooth() {
+        controls?.setAudioSource(com.drivedeck.launcher.drive.AudioSource.BLUETOOTH)
+        navigate(StageId.MUSIC, animate = true)
+    }
+
+    // ------------------------------------------------------------------ full-screen map
+
+    private var mapFullscreen = false
+
+    /**
+     * Full-screen map: hide the speed panel, the dock and the outer margins so
+     * the live map fills the display. The MapStage itself stays (no reload).
+     */
+    private fun setMapFullscreen(on: Boolean) {
+        if (on == mapFullscreen) return
+        mapFullscreen = on
+        val vis = if (on) View.GONE else View.VISIBLE
+        for (id in intArrayOf(R.id.drive_panel, R.id.panel_gap, R.id.dock, R.id.dock_hairline)) {
+            findViewById<View>(id).visibility = vis
+        }
+        val content = findViewById<View>(R.id.content)
+        val g = if (on) 0 else resources.getDimensionPixelSize(R.dimen.gutter)
+        content.setPadding(g, g, g, g)
+        (stageHost.currentStage as? MapStage)?.setFullscreen(on)
+    }
+
+    private fun navigate(id: StageId, animate: Boolean) {
+        if (mapFullscreen && id != StageId.MAP) setMapFullscreen(false)
+        stageHost.show(id, animate)
+        tabs.forEachIndexed { i, tab -> tab.setActive(i == id.dockIndex, animate) }
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    private fun applySettings(s: Settings) {
+        val old = settings
+        settings = s
+        speedGauge.unitLabel = getString(if (s.useMph) R.string.unit_mph else R.string.unit_kmh)
+        speedGauge.maxValue = if (s.useMph) 120f else 180f
+        if (old.useMph != s.useMph) speedGauge.setSpeed(lastSpeedKmh?.let { Units.display(it, s.useMph) })
+        roadStrip.roadEnabled = s.roadAnimation
+        fullScreen.gauge?.let {
+            it.unitLabel = speedGauge.unitLabel
+            it.maxValue = speedGauge.maxValue
+        }
+        val clockPattern = if (s.use24h) "HH:mm" else "h:mm a"
+        panelClock.format12Hour = clockPattern
+        panelClock.format24Hour = clockPattern
+        updateAccentTarget()
+    }
+
+    // ------------------------------------------------------------------ accent
+
+    /** Recomputes the speed colour and animates towards it (600 ms, ≤ 30 fps). */
+    private fun updateAccentTarget() {
+        val target = AccentEngine.target(
+            lastSpeedKmh, settings.speedColors,
+            settings.threshold1, settings.threshold2, settings.threshold3,
+            palette, copper, ::blend,
+        )
+        if (target == accentTarget) return
+        accentTarget = target
+        val from = accentNow
+        accentAnimator?.cancel()
+        accentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = Motion.ACCENT
+            interpolator = Motion.easeOut
+            addUpdateListener {
+                val f = it.animatedFraction
+                val now = SystemClock.uptimeMillis()
+                if (f < 1f && now - lastAccentFrame < ACCENT_FRAME_MS) return@addUpdateListener
+                lastAccentFrame = now
+                applyAccent(blend(f, from, target))
+            }
+            start()
+        }
+    }
+
+    private fun blend(fraction: Float, from: Int, to: Int): Int =
+        argb.evaluate(fraction, from, to) as Int
+
+    /** Single entry point for accent tinting: edge, glow, gauge, road, dock, toggles. */
+    private fun applyAccent(color: Int) {
+        accentNow = color
+        panelBackground.accent = color
+        speedGauge.accent = color
+        roadStrip.accent = color
+        tabs.forEach { it.accent = color }
+        fullScreen.gauge?.accent = color
+        miniBoost.setTextColor(color)
+        miniBoost.backgroundTintList = ColorStateList.valueOf(color)
+        when (val stage = stageHost.currentStage) {
+            is SettingsStage -> stage.onAccent(color)
+            is MusicStage -> stage.onAccent(color)
+            is OfflineMapsStage -> stage.onAccent(color)
+            is MapStage -> stage.onAccent(color)
+            is FavouritesStage -> stage.onAccent(color)
+            else -> Unit
+        }
+    }
+
+    // ------------------------------------------------------------------ service
+
+    /**
+     * Starts (or refreshes) the service and binds to it. Calling start again
+     * after permissions change lets the service pick up GPS / music access.
+     */
+    private fun connectService() {
+        DriveService.start(this)
+        if (!bound) {
+            bound = bindService(Intent(this, DriveService::class.java), connection, Context.BIND_AUTO_CREATE)
+        }
+    }
+
+    private fun disconnectService() {
+        collectJob?.cancel()
+        collectJob = null
+        controls = null
+        if (bound) unbindService(connection)
+        bound = false
+    }
+
+    private fun onLibrary(lib: LibraryState) {
+        lastLibrary = lib
+        (stageHost.currentStage as? MusicStage)?.setLibrary(lib)
+    }
+
+    // ------------------------------------------------------------------ render
+
+    private fun render(state: DriveState) {
+        lastState = state
+        lastSpeedKmh = state.speedKmh
+        speedGauge.setSpeed(state.speedKmh?.let { Units.display(it, settings.useMph) })
+        speedGauge.held = state.speedHeld
+        roadStrip.setSpeed(state.speedKmh)
+        updateAccentTarget()
+        renderGps(state)
+        renderHeading(state.bearing)
+        renderMiniPlayer(state)
+        renderFullSpeed(state)
+        when (val stage = stageHost.currentStage) {
+            is MusicStage -> stage.render(state)
+            is MapStage -> stage.render(state)
+            is HomeStage -> stage.render(state)
+            else -> Unit
+        }
+    }
+
+    private fun renderMiniPlayer(state: DriveState) {
+        renderBoost(state.volumeBoost)
+        val track = state.track
+        if (track?.id != shownMiniTrackId) {
+            shownMiniTrackId = track?.id
+            miniTitle.text = if (track == null) getString(R.string.player_idle)
+            else getString(R.string.mini_title_format, track.title, track.artist)
+            restartMarquee()
+        }
+        if (state.isPlaying != shownMiniPlaying) {
+            shownMiniPlaying = state.isPlaying
+            miniPlay.setImageResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            restartMarquee()
+            miniTitle.setTextColor(
+                ContextCompat.getColor(this, if (track != null) R.color.text_secondary else R.color.text_muted),
+            )
+        }
+    }
+
+    private fun renderGps(state: DriveState) {
+        val accuracy = state.accuracy?.roundToInt() ?: -1
+        if (state.gpsStatus == shownStatus && accuracy == shownAccuracy) return
+        val statusChanged = state.gpsStatus != shownStatus
+        shownStatus = state.gpsStatus
+        shownAccuracy = accuracy
+
+        gpsLabel.text = when (state.gpsStatus) {
+            GpsStatus.FIXED ->
+                if (accuracy >= 0) getString(R.string.gps_fixed, accuracy) else getString(R.string.gps_fixed_plain)
+            GpsStatus.SEARCHING -> getString(R.string.gps_searching)
+            GpsStatus.LOST -> getString(R.string.gps_lost)
+            GpsStatus.DISABLED -> getString(R.string.gps_off)
+            GpsStatus.NO_PERMISSION -> getString(R.string.gps_no_permission)
+        }
+        if (statusChanged) {
+            val color = ContextCompat.getColor(
+                this,
+                when (state.gpsStatus) {
+                    GpsStatus.FIXED -> R.color.speed_jade
+                    GpsStatus.SEARCHING -> R.color.accent_copper
+                    GpsStatus.LOST -> R.color.speed_signal
+                    GpsStatus.DISABLED, GpsStatus.NO_PERMISSION -> R.color.text_muted
+                },
+            )
+            gpsDot.backgroundTintList = ColorStateList.valueOf(color)
+        }
+    }
+
+    private fun renderHeading(bearing: Float?) {
+        val deg = bearing?.roundToInt()?.rem(360) ?: Int.MIN_VALUE
+        if (deg == shownHeading) return
+        shownHeading = deg
+        headingLabel.text = if (bearing == null) {
+            getString(R.string.heading_placeholder)
+        } else {
+            getString(R.string.heading_format, SpeedEstimator.compass(bearing), deg)
+        }
+    }
+
+    /**
+     * The title scrolls a few times (marqueeRepeatLimit) when a track starts
+     * or resumes, then rests: no endless per-frame animation while driving.
+     */
+    private fun restartMarquee() {
+        miniTitle.isSelected = false
+        miniTitle.isSelected = lastState.isPlaying && isResumedNow
+    }
+
+    private var isResumedNow = false
+
+    /** "+2" badge beside the mini player; fades in/out, never jumps. */
+    private fun renderBoost(boost: Int) {
+        if (boost == shownBoost) return
+        val wasVisible = shownBoost > 0
+        shownBoost = boost
+        if (boost > 0) {
+            miniBoost.text = getString(R.string.mini_boost, boost)
+            miniBoost.contentDescription = getString(R.string.mini_boost_desc, boost)
+            if (!wasVisible) {
+                miniBoost.animate().cancel()
+                miniBoost.alpha = 0f
+                miniBoost.visibility = View.VISIBLE
+                miniBoost.animate().alpha(1f).setDuration(Motion.SHORT).setInterpolator(Motion.easeOut).start()
+            }
+        } else {
+            miniBoost.animate().alpha(0f).setDuration(Motion.SHORT).setInterpolator(Motion.easeOut)
+                .withEndAction { if (shownBoost == 0) miniBoost.visibility = View.GONE }
+                .start()
+        }
+    }
+
+    private fun onGpsRowTapped() {
+        when (shownStatus) {
+            GpsStatus.NO_PERMISSION -> onboarding.show()
+            GpsStatus.DISABLED -> runCatching {
+                startActivity(Intent(SystemSettings.ACTION_LOCATION_SOURCE_SETTINGS))
+            }
+            else -> Unit
+        }
+    }
+
+    // ------------------------------------------------------------------ map import (SAF)
+
+    private fun pickMapFile() {
+        val open = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+        val fallback = Intent(Intent.ACTION_GET_CONTENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+        // Some head-unit firmwares ship without the system file picker.
+        for (intent in arrayOf(open, fallback)) {
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQUEST_IMPORT_MAP)
+                return
+            } catch (e: android.content.ActivityNotFoundException) {
+                // try the next one
+            }
+        }
+        (stageHost.currentStage as? OfflineMapsStage)?.showNoPicker()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_IMPORT_MAP || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val app = applicationContext
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { MapImport.import(app, uri) }
+            (stageHost.currentStage as? OfflineMapsStage)?.showImportResult(result)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == Onboarding.REQUEST_CODE) onboarding.onPermissionResult()
+    }
+
+    // ------------------------------------------------------------------ launcher behaviour
+
+    /** The head unit's Home button: always land on the Home stage. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            hideKeyboard()
+            fullScreen.close()
+            navigate(StageId.HOME, animate = stageHost.currentId != StageId.HOME)
+        }
+    }
+
+    /** Back never leaves the launcher: it steps back to Home (Offline maps → Settings first). */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (onboarding.isShowing) return
+        if (fullScreen.close()) return
+        if (mapFullscreen) { // Back leaves the full-screen map first
+            setMapFullscreen(false)
+            return
+        }
+        when (stageHost.currentId) {
+            StageId.HOME, null -> Unit // already home: stay
+            StageId.OFFLINE_MAPS, StageId.FAVOURITES -> navigate(StageId.SETTINGS, animate = true)
+            else -> navigate(StageId.HOME, animate = true)
+        }
+    }
+
+    private fun hideKeyboard() {
+        val focus = currentFocus ?: return
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(focus.windowToken, 0)
+        focus.clearFocus()
+    }
+
+    // ------------------------------------------------------------------ immersive
+
+    private fun enterImmersive() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enterImmersive()
+    }
+
+    // ------------------------------------------------------------------ lifecycle
+
+    override fun onStart() {
+        super.onStart()
+        if (!onboarding.isShowing) connectService()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isResumedNow = true
+        restartMarquee()
+        stageHost.onResume()
+        enterImmersive()
+    }
+
+    override fun onPause() {
+        isResumedNow = false
+        miniTitle.isSelected = false
+        stageHost.onPause()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        disconnectService()
+        super.onStop()
+    }
+
+    /**
+     * Give memory back when Android asks. UI_HIDDEN (we went to background)
+     * and RUNNING_LOW/CRITICAL (system is tight while we're visible) both
+     * drop everything that can be rebuilt: app icons, album art, map bitmaps.
+     */
+    @Suppress("DEPRECATION") // RUNNING_* levels are what Android 8 head units still send
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val severe = level >= TRIM_MEMORY_UI_HIDDEN ||
+            level == TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_RUNNING_CRITICAL
+        if (!severe) return
+        IconCache.clear()
+        when (val stage = stageHost.currentStage) {
+            is MusicStage -> stage.dropArt()
+            is MapStage -> stage.trimMemory()
+            else -> Unit
+        }
+        MapEngine.releaseTileBitmaps()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        stageHost.currentId?.let { outState.putString(KEY_STAGE, it.name) }
+    }
+
+    override fun onDestroy() {
+        accentAnimator?.cancel()
+        stageHost.destroy()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val KEY_STAGE = "stage"
+        const val REQUEST_IMPORT_MAP = 42
+        const val ACCENT_FRAME_MS = 33L // 30 fps cap for accent tinting
+    }
+}

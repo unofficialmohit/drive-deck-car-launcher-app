@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Theme.DriveDeck" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorBackground">@color/background</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowActivityTransitions">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/background</item>
+        <item name="android:colorAccent">@color/accent_copper</item>
+        <item name="android:colorPrimary">@color/background</item>
+        <item name="android:colorPrimaryDark">@color/background</item>
+        <item name="android:colorControlHighlight">@color/pressed_overlay</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorHighlight">#40E0A96D</item>
+        <item name="android:splitMotionEvents">false</item>
+    </style>
+
+    <!-- Typography. textStyle="bold" is mapped to Barlow SemiBold in code
+         (Fonts.applyTo); no synthetic bolding is ever used. -->
+    <style name="Deck" />
+
+    <style name="Deck.Text">
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textSize">@dimen/text_body</item>
+    </style>
+
+    <style name="Deck.Text.Speed">
+        <item name="android:textSize">@dimen/text_speed</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:letterSpacing">-0.02</item>
+        <item name="android:gravity">center</item>
+        <item name="android:maxLines">1</item>
+    </style>
+
+    <style name="Deck.Text.ClockLarge">
+        <item name="android:textSize">@dimen/text_clock_large</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:letterSpacing">-0.01</item>
+        <item name="android:maxLines">1</item>
+    </style>
+
+    <style name="Deck.Text.Title">
+        <item name="android:textSize">@dimen/text_title</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
+    <style name="Deck.Text.Body">
+        <item name="android:textSize">@dimen/text_body</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:lineSpacingMultiplier">1.2</item>
+    </style>
+
+    <style name="Deck.Text.Small">
+        <item name="android:textSize">@dimen/text_small</item>
+        <item name="android:textColor">@color/text_muted</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
+    <style name="Deck.Text.Label">
+        <item name="android:textSize">@dimen/text_label</item>
+        <item name="android:textColor">@color/text_secondary</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:maxLines">1</item>
+    </style>
+
+    <style name="Deck.Text.Label.Muted">
+        <item name="android:textColor">@color/text_muted</item>
+    </style>
+
+    <style name="Deck.IconButton">
+        <item name="android:layout_width">@dimen/touch_target</item>
+        <item name="android:layout_height">@dimen/touch_target</item>
+        <item name="android:background">@drawable/bg_icon_button</item>
+        <item name="android:padding">@dimen/player_icon_padding</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:tint">@color/text_primary</item>
+        <item name="android:soundEffectsEnabled">false</item>
+    </style>
+
+    <!-- Map overlay buttons: smaller than the 64dp transport buttons so the map stays visible. -->
+    <style name="Deck.MapButton" parent="Deck.IconButton">
+        <item name="android:layout_width">@dimen/map_button</item>
+        <item name="android:layout_height">@dimen/map_button</item>
+        <item name="android:padding">13dp</item>
+        <item name="android:background">@drawable/bg_map_button</item>
+    </style>
+</resources>

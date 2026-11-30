@@ -1,0 +1,146 @@
+package com.drivedeck.launcher.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.text.format.DateFormat
+import com.drivedeck.launcher.volume.SpeedVolumeLogic
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** All user settings. Thresholds are always stored in km/h. */
+data class Settings(
+    // Display
+    val speedColors: Boolean = true,
+    val threshold1: Int = 30, // Jade → Glacier
+    val threshold2: Int = 60, // Glacier → Ember
+    val threshold3: Int = 90, // Ember → Signal
+    val useMph: Boolean = false,
+    val use24h: Boolean = true,
+    val roadAnimation: Boolean = true,
+    // Audio
+    val speedVolume: Boolean = false,
+    val sensitivity: SpeedVolumeLogic.Sensitivity = SpeedVolumeLogic.Sensitivity.MEDIUM,
+    val maxBoost: Int = 3,
+    // Maps
+    val mapsWifiOnly: Boolean = false,
+    // Bluetooth: false hides every Bluetooth control and stops listening to phones.
+    val bluetoothMusic: Boolean = true,
+    // Home: up to 6 favourite apps ("package/activity"), in display order.
+    val favouriteApps: List<String> = emptyList(),
+) {
+    /** Keeps thresholds ordered, on a 5 km/h grid and at least 10 km/h apart. */
+    fun normalized(): Settings {
+        val t1 = snap(threshold1).coerceIn(MIN_THRESHOLD, MAX_THRESHOLD - 2 * MIN_GAP)
+        val t2 = snap(threshold2).coerceIn(t1 + MIN_GAP, MAX_THRESHOLD - MIN_GAP)
+        val t3 = snap(threshold3).coerceIn(t2 + MIN_GAP, MAX_THRESHOLD)
+        val boost = maxBoost.coerceIn(1, SpeedVolumeLogic.MAX_BOOST)
+        val favs = favouriteApps.filter { it.isNotBlank() }.distinct().take(MAX_FAVOURITES)
+        return if (t1 == threshold1 && t2 == threshold2 && t3 == threshold3 && boost == maxBoost && favs == favouriteApps) this
+        else copy(threshold1 = t1, threshold2 = t2, threshold3 = t3, maxBoost = boost, favouriteApps = favs)
+    }
+
+    companion object {
+        const val MIN_THRESHOLD = 10
+        const val MAX_THRESHOLD = 200
+        const val MIN_GAP = 10
+        const val STEP = 5
+        const val MAX_FAVOURITES = 6
+
+        private fun snap(v: Int) = ((v + STEP / 2) / STEP) * STEP
+    }
+}
+
+/**
+ * SharedPreferences exposed as a StateFlow. One instance per process,
+ * holding only the application context (no Activity leaks).
+ * Writes use apply(): memory first, disk asynchronously.
+ */
+class SettingsRepository private constructor(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val systemIs24h = DateFormat.is24HourFormat(context)
+
+    private val state = MutableStateFlow(read())
+    val settings: StateFlow<Settings> = state.asStateFlow()
+
+    val current: Settings get() = state.value
+
+    fun update(transform: (Settings) -> Settings) {
+        val next = transform(state.value).normalized()
+        if (next == state.value) return
+        state.value = next
+        write(next)
+    }
+
+    private fun read(): Settings {
+        val d = Settings()
+        return Settings(
+            speedColors = prefs.getBoolean(K_SPEED_COLORS, d.speedColors),
+            threshold1 = prefs.getInt(K_T1, d.threshold1),
+            threshold2 = prefs.getInt(K_T2, d.threshold2),
+            threshold3 = prefs.getInt(K_T3, d.threshold3),
+            useMph = prefs.getBoolean(K_MPH, d.useMph),
+            use24h = prefs.getBoolean(K_24H, systemIs24h),
+            roadAnimation = prefs.getBoolean(K_ROAD, d.roadAnimation),
+            speedVolume = prefs.getBoolean(K_SPEED_VOLUME, d.speedVolume),
+            sensitivity = SpeedVolumeLogic.Sensitivity.values()
+                .getOrElse(prefs.getInt(K_SENSITIVITY, d.sensitivity.ordinal)) { d.sensitivity },
+            maxBoost = prefs.getInt(K_MAX_BOOST, d.maxBoost),
+            mapsWifiOnly = prefs.getBoolean(K_MAPS_WIFI, d.mapsWifiOnly),
+            bluetoothMusic = prefs.getBoolean(K_BT_MUSIC, d.bluetoothMusic),
+            favouriteApps = prefs.getString(K_FAVS, "").orEmpty().split('\n').filter { it.isNotBlank() },
+        ).normalized()
+    }
+
+    private fun write(s: Settings) {
+        prefs.edit()
+            .putBoolean(K_SPEED_COLORS, s.speedColors)
+            .putInt(K_T1, s.threshold1)
+            .putInt(K_T2, s.threshold2)
+            .putInt(K_T3, s.threshold3)
+            .putBoolean(K_MPH, s.useMph)
+            .putBoolean(K_24H, s.use24h)
+            .putBoolean(K_ROAD, s.roadAnimation)
+            .putBoolean(K_SPEED_VOLUME, s.speedVolume)
+            .putInt(K_SENSITIVITY, s.sensitivity.ordinal)
+            .putInt(K_MAX_BOOST, s.maxBoost)
+            .putBoolean(K_MAPS_WIFI, s.mapsWifiOnly)
+            .putBoolean(K_BT_MUSIC, s.bluetoothMusic)
+            .putString(K_FAVS, s.favouriteApps.joinToString("\n"))
+            .apply()
+    }
+
+    companion object {
+        private const val PREFS = "settings"
+        private const val K_SPEED_COLORS = "speed_colors"
+        private const val K_T1 = "threshold_1"
+        private const val K_T2 = "threshold_2"
+        private const val K_T3 = "threshold_3"
+        private const val K_MPH = "use_mph"
+        private const val K_24H = "use_24h"
+        private const val K_ROAD = "road_animation"
+        private const val K_SPEED_VOLUME = "speed_volume"
+        private const val K_SENSITIVITY = "volume_sensitivity"
+        private const val K_MAX_BOOST = "volume_max_boost"
+        private const val K_MAPS_WIFI = "maps_wifi_only"
+        private const val K_BT_MUSIC = "bluetooth_music"
+        private const val K_FAVS = "favourite_apps"
+
+        @Volatile private var instance: SettingsRepository? = null
+
+        fun get(context: Context): SettingsRepository =
+            instance ?: synchronized(this) {
+                instance ?: SettingsRepository(context.applicationContext).also { instance = it }
+            }
+    }
+}
+
+object Units {
+    const val KMH_TO_MPH = 0.621371f
+
+    fun display(kmh: Float, mph: Boolean): Float = if (mph) kmh * KMH_TO_MPH else kmh
+
+    fun display(kmh: Int, mph: Boolean): Int = if (mph) Math.round(kmh * KMH_TO_MPH) else kmh
+}

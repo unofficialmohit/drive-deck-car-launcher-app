@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One favourite app on Home: centred icon with a short name. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="@dimen/fav_cell_width"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_tile_pressed_only"
+    android:gravity="center_horizontal"
+    android:minHeight="@dimen/touch_target"
+    android:orientation="vertical"
+    android:paddingTop="8dp"
+    android:paddingBottom="6dp"
+    android:soundEffectsEnabled="false">
+
+    <ImageView
+        android:id="@+id/fav_icon"
+        android:layout_width="@dimen/fav_icon"
+        android:layout_height="@dimen/fav_icon"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/fav_label"
+        style="@style/Deck.Text.Small"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="12sp" />
+</LinearLayout>

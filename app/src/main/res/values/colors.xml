@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Asphalt & Signal — surfaces -->
+    <color name="background">#FF0A0C0F</color>
+    <color name="surface">#FF12161B</color>
+    <color name="raised">#FF1A2027</color>
+    <color name="hairline">#FF262D36</color>
+
+    <!-- Text -->
+    <color name="text_primary">#FFEDE8E0</color>
+    <color name="text_secondary">#FF8A939E</color>
+    <color name="text_muted">#FF565F6B</color>
+
+    <!-- Accents -->
+    <color name="accent_copper">#FFE0A96D</color>
+    <color name="speed_jade">#FF2EE6A6</color>
+    <color name="speed_glacier">#FF39B8FF</color>
+    <color name="speed_ember">#FFFF9A3C</color>
+    <color name="speed_signal">#FFFF4D5E</color>
+
+    <!-- Pressed overlay (bone at ~8%) -->
+    <color name="pressed_overlay">#14EDE8E0</color>
+</resources>

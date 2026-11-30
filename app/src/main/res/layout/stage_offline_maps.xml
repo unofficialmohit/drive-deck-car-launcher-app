@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/stage_padding_settings"
+    android:paddingEnd="@dimen/stage_padding_settings">
+
+    <!-- ============ On this unit ============ -->
+    <ScrollView
+        android:id="@+id/maps_left_scroll"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:fadingEdgeLength="24dp"
+        android:overScrollMode="never"
+        android:requiresFadingEdge="vertical"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingEnd="@dimen/row_padding"
+            android:paddingBottom="@dimen/stage_padding">
+
+            <include
+                android:id="@+id/header_installed"
+                layout="@layout/view_settings_header" />
+
+            <TextView
+                android:id="@+id/maps_storage"
+                style="@style/Deck.Text.Small"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:paddingStart="@dimen/row_padding"
+                android:paddingTop="4dp"
+                android:paddingEnd="@dimen/row_padding"
+                android:paddingBottom="4dp" />
+
+            <LinearLayout
+                android:id="@+id/maps_installed"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <TextView
+                android:id="@+id/maps_installed_empty"
+                style="@style/Deck.Text.Body"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/row_padding"
+                android:paddingTop="10dp"
+                android:paddingEnd="@dimen/row_padding"
+                android:paddingBottom="10dp"
+                android:text="@string/maps_none" />
+
+            <TextView
+                android:id="@+id/maps_message"
+                style="@style/Deck.Text.Small"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/row_padding"
+                android:layout_marginTop="8dp"
+                android:layout_marginEnd="@dimen/row_padding"
+                android:background="@drawable/bg_input"
+                android:maxLines="4"
+                android:padding="12dp"
+                android:textColor="@color/text_primary"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/header_own"
+                layout="@layout/view_settings_header" />
+
+            <TextView
+                style="@style/Deck.Text.Small"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="3"
+                android:paddingStart="@dimen/row_padding"
+                android:paddingTop="4dp"
+                android:paddingEnd="@dimen/row_padding"
+                android:text="@string/maps_own_hint" />
+
+            <TextView
+                android:id="@+id/maps_import"
+                style="@style/Deck.Text.Label"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/touch_target"
+                android:layout_marginStart="@dimen/row_padding"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/bg_pill_ghost"
+                android:gravity="center"
+                android:paddingStart="24dp"
+                android:paddingEnd="24dp"
+                android:soundEffectsEnabled="false"
+                android:text="@string/maps_import"
+                android:textColor="@color/text_primary" />
+
+            <LinearLayout
+                android:id="@+id/maps_url_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/row_padding"
+                android:layout_marginTop="12dp"
+                android:layout_marginEnd="@dimen/row_padding"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <EditText
+                    android:id="@+id/maps_url"
+                    android:layout_width="0dp"
+                    android:layout_height="@dimen/touch_target"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_input"
+                    android:hint="@string/maps_url_hint"
+                    android:imeOptions="actionGo|flagNoExtractUi|flagNoFullscreen"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textCursorDrawable="@null"
+                    android:textSize="@dimen/text_small" />
+
+                <TextView
+                    android:id="@+id/maps_url_go"
+                    style="@style/Deck.Text.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="@dimen/touch_target"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/bg_pill_ghost"
+                    android:gravity="center"
+                    android:paddingStart="20dp"
+                    android:paddingEnd="20dp"
+                    android:soundEffectsEnabled="false"
+                    android:text="@string/maps_get"
+                    android:textColor="@color/text_primary" />
+            </LinearLayout>
+
+            <!-- Grows while typing so the URL row can scroll to the top,
+                 above the on-screen keyboard (the window never resizes). -->
+            <Space
+                android:id="@+id/maps_keyboard_spacer"
+                android:layout_width="match_parent"
+                android:layout_height="0dp" />
+        </LinearLayout>
+    </ScrollView>
+
+    <View
+        android:layout_width="@dimen/hairline"
+        android:layout_height="match_parent"
+        android:layout_marginTop="@dimen/gutter"
+        android:layout_marginBottom="@dimen/gutter"
+        android:background="@color/hairline" />
+
+    <!-- ============ Download a region ============ -->
+    <ScrollView
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1.1"
+        android:fadingEdgeLength="24dp"
+        android:overScrollMode="never"
+        android:requiresFadingEdge="vertical"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/maps_regions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="@dimen/row_padding"
+            android:paddingBottom="@dimen/stage_padding" />
+    </ScrollView>
+</LinearLayout>

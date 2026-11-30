@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calm one-screen permission onboarding. Inflated from a ViewStub only
+     when needed, removed again afterwards. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/onboarding"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background"
+    android:clickable="true"
+    android:focusable="true">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:padding="@dimen/stage_padding">
+
+            <!-- Left: heading -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical"
+                android:paddingEnd="@dimen/stage_padding">
+
+                <TextView
+                    style="@style/Deck.Text.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/onb_kicker"
+                    android:textColor="@color/accent_copper" />
+
+                <TextView
+                    style="@style/Deck.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:lineSpacingMultiplier="1.05"
+                    android:text="@string/onb_title"
+                    android:textSize="@dimen/text_onboarding_title"
+                    android:textStyle="bold" />
+
+                <TextView
+                    style="@style/Deck.Text.Body"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="@string/onb_body" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="28dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/onb_allow"
+                        style="@style/Deck.Text.Label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/touch_target"
+                        android:background="@drawable/bg_pill_primary"
+                        android:gravity="center"
+                        android:minWidth="160dp"
+                        android:paddingStart="32dp"
+                        android:paddingEnd="32dp"
+                        android:text="@string/onb_allow"
+                        android:textColor="@color/background"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/onb_skip"
+                        style="@style/Deck.Text.Label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="@dimen/touch_target"
+                        android:layout_marginStart="12dp"
+                        android:background="@drawable/bg_pill_ghost"
+                        android:gravity="center"
+                        android:minWidth="120dp"
+                        android:paddingStart="28dp"
+                        android:paddingEnd="28dp"
+                        android:text="@string/onb_skip"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Right: what each permission is for -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <include
+                    android:id="@+id/onb_row_location"
+                    layout="@layout/view_onboarding_row" />
+
+                <include
+                    android:id="@+id/onb_row_music"
+                    layout="@layout/view_onboarding_row" />
+
+                <include
+                    android:id="@+id/onb_row_notify"
+                    layout="@layout/view_onboarding_row" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>

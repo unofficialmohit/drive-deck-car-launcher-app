@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App cell in the favourites picker: the Apps-drawer cell plus an order badge. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:soundEffectsEnabled="false">
+
+    <include layout="@layout/item_app" />
+
+    <TextView
+        android:id="@+id/pick_badge"
+        style="@style/Deck.Text.Label"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="6dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/dot"
+        android:fontFeatureSettings="tnum"
+        android:gravity="center"
+        android:textColor="@color/background"
+        android:textSize="13sp"
+        android:visibility="gone" />
+</FrameLayout>
