@@ -4,7 +4,7 @@
     <dimen name="gutter">12dp</dimen>
     <dimen name="panel_padding">20dp</dimen>
     <dimen name="stage_padding">28dp</dimen>
-    <dimen name="corner_panel">14dp</dimen>
+    <dimen name="corner_panel">18dp</dimen>
     <dimen name="hairline">1dp</dimen>
     <dimen name="accent_edge">2dp</dimen>
 
@@ -38,4 +38,6 @@
     <dimen name="dock_tab_width">66dp</dimen>
     <dimen name="fav_cell_width">88dp</dimen>
     <dimen name="fav_icon">44dp</dimen>
+    <dimen name="tile_chip">52dp</dimen>
+    <dimen name="tile_chip_pad">11dp</dimen>
 </resources>

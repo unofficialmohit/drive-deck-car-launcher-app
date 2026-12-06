@@ -47,7 +47,7 @@ object ThemeInflater : LayoutInflater.Factory2 {
     private val THEMED_BACKGROUNDS = setOf(
         R.drawable.bg_tile, R.drawable.bg_tile_pressed_only, R.drawable.bg_row, R.drawable.bg_icon_button,
         R.drawable.bg_art, R.drawable.bg_map_button, R.drawable.bg_map_pill, R.drawable.bg_input,
-        R.drawable.bg_pill_ghost, R.drawable.bg_chip, R.drawable.bg_pill_primary,
+        R.drawable.bg_pill_ghost, R.drawable.bg_chip, R.drawable.bg_pill_primary, R.drawable.bg_icon_chip,
     )
 
     private class Roles {
@@ -208,7 +208,18 @@ object ThemedDrawables {
         val clear = Color.TRANSPARENT
         val glass = ColorUtils.setAlphaComponent(p.surface, 0xE6)
         return when (id) {
-            R.drawable.bg_tile -> states(shape(p.raised, panel, p.hairline), shape(p.surface, panel, p.hairline))
+            R.drawable.bg_tile -> states(
+                shape(p.raised, panel, p.hairline),
+                // Top-lit card: a touch lighter at the top, settling into the surface.
+                GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(
+                        ColorUtils.blendARGB(p.surface, p.textPrimary, 0.035f),
+                        ColorUtils.blendARGB(p.surface, p.background, 0.35f),
+                    ),
+                ).apply { cornerRadius = panel; setStroke(hair, p.hairline) },
+            )
+            R.drawable.bg_icon_chip -> shape(ColorUtils.setAlphaComponent(p.accent, 0x26), 14 * d)
             R.drawable.bg_tile_pressed_only -> states(shape(p.surface, panel, p.hairline), ColorDrawable(clear))
             R.drawable.bg_row -> states(shape(p.surface, 10 * d), ColorDrawable(clear))
             R.drawable.bg_icon_button -> states(shape(p.raised, oval = true), ColorDrawable(clear))

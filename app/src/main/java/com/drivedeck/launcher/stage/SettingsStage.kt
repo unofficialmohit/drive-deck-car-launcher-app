@@ -45,9 +45,9 @@ class SettingsStage(
     private val openFavourites: () -> Unit,
     private val openTrips: () -> Unit = {},
 ) : Stage(StageId.SETTINGS) {
-    private companion object {
+    companion object {
         /** Header id of the section page that's open, 0 = the tile overview. Survives stage switches. */
-        var openSection = 0
+        internal var openSection = 0
     }
 
 

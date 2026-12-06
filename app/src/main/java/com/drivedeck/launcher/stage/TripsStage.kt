@@ -43,6 +43,7 @@ class TripsStage(
     parentScope: CoroutineScope,
     private val useMph: Boolean,
     private var accent: Int,
+    private val onBack: () -> Unit = {},
 ) : Stage(StageId.TRIPS) {
 
     private val stageJob = SupervisorJob(parentScope.coroutineContext[Job])
@@ -57,6 +58,7 @@ class TripsStage(
         val v = inflater.inflate(R.layout.stage_trips, parent, false)
         root = v
         val ctx = v.context
+        v.findViewById<View>(R.id.trips_back).setOnClickListener { onBack() }
         modeView = v.findViewById<SegmentedView>(R.id.trips_mode).apply {
             setOptions(
                 arrayOf(

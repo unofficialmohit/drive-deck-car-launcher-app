@@ -11,8 +11,10 @@
 
     <ImageView
         android:id="@+id/tile_icon"
-        android:layout_width="@dimen/tile_icon"
-        android:layout_height="@dimen/tile_icon"
+        android:layout_width="@dimen/tile_chip"
+        android:layout_height="@dimen/tile_chip"
+        android:background="@drawable/bg_icon_chip"
+        android:padding="@dimen/tile_chip_pad"
         android:importantForAccessibility="no"
         android:tint="@color/accent_copper" />
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Soft accent square behind a tile icon (accent at ~15%). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#26E0A96D" />
+    <corners android:radius="14dp" />
+</shape>

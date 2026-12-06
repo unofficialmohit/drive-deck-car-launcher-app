@@ -11,9 +11,9 @@ import androidx.core.content.ContextCompat
 import com.drivedeck.launcher.R
 
 /**
- * One dock tab: a line icon plus a short accent underline when active.
+ * One dock tab: a line icon; when active it turns accent over a soft accent pill.
  * Icon emphasis is done with alpha only (no per-frame color filters), and the
- * underline grows/fades over 250 ms ease-out.
+ * pill grows/fades over 250 ms ease-out.
  */
 class DockTabView @JvmOverloads constructor(
     context: Context,
@@ -22,16 +22,13 @@ class DockTabView @JvmOverloads constructor(
 
     private val icon: Drawable?
     private val iconSize = resources.getDimensionPixelSize(R.dimen.dock_icon)
-    private val underlineWidth = resources.getDimension(R.dimen.dock_underline_width)
-    private val underlineHeight = resources.getDimension(R.dimen.dock_underline_height)
-    private val underlineOffset = 12f * resources.displayMetrics.density
-    private val pressRadius = 26f * resources.displayMetrics.density
+
+    private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pillHalfW = 26f * resources.displayMetrics.density
+    private val pillHalfH = 16f * resources.displayMetrics.density
 
     private val underlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Palette.color(R.color.accent_copper)
-    }
-    private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Palette.color(R.color.raised)
     }
 
     private var progress = 0f
@@ -89,32 +86,28 @@ class DockTabView @JvmOverloads constructor(
 
     override fun onDraw(canvas: Canvas) {
         // Theme colours can change at any time (time-based theme).
-        pressPaint.color = Palette.color(R.color.raised)
-        val iconColor = Palette.color(R.color.text_primary)
+        // Active tab: icon blends into the accent as the pill appears.
+        val iconColor = androidx.core.graphics.ColorUtils.blendARGB(Palette.color(R.color.text_primary), underlinePaint.color, progress)
         if (iconColor != tintedWith) {
             tintedWith = iconColor
             icon?.setTint(iconColor)
         }
         val cx = width / 2f
-        val cy = height / 2f - underlineHeight * 2f
+        val cy = height / 2f
 
-        if (isPressed) canvas.drawCircle(cx, cy, pressRadius, pressPaint)
+
+        // Soft accent pill behind the active icon (grows in with the selection).
+        if (progress > 0.01f) {
+            pillPaint.color = underlinePaint.color
+            pillPaint.alpha = (0x2E * progress).toInt()
+            val hw = pillHalfW * (0.6f + 0.4f * progress)
+            canvas.drawRoundRect(cx - hw, cy - pillHalfH, cx + hw, cy + pillHalfH, pillHalfH, pillHalfH, pillPaint)
+        }
 
         icon?.let {
             val half = iconSize / 2
             it.setBounds(cx.toInt() - half, cy.toInt() - half, cx.toInt() + half, cy.toInt() + half)
             it.draw(canvas)
-        }
-
-        if (progress > 0.01f) {
-            val w = underlineWidth * progress
-            val top = height - underlineOffset - underlineHeight
-            underlinePaint.alpha = (255 * progress).toInt()
-            canvas.drawRoundRect(
-                cx - w / 2f, top, cx + w / 2f, top + underlineHeight,
-                underlineHeight, underlineHeight, underlinePaint,
-            )
-            underlinePaint.alpha = 255
         }
     }
 

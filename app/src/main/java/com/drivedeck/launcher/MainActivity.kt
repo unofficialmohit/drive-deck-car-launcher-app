@@ -191,7 +191,16 @@ class MainActivity : Activity() {
             findViewById(R.id.tab_settings),
         )
         val tabTargets = arrayOf(StageId.HOME, StageId.MAP, StageId.MUSIC, StageId.APPS, StageId.SETTINGS)
-        tabs.forEachIndexed { i, tab -> tab.setOnClickListener { navigate(tabTargets[i], animate = true) } }
+        tabs.forEachIndexed { i, tab ->
+            tab.setOnClickListener {
+                // The Settings tab always lands on the tile overview, even from inside a section.
+                if (tabTargets[i] == StageId.SETTINGS) {
+                    (stageHost.currentStage as? SettingsStage)?.back()
+                    SettingsStage.openSection = 0
+                }
+                navigate(tabTargets[i], animate = true)
+            }
+        }
 
         stageHost = StageHost(findViewById<FrameLayout>(R.id.stage_host), ::createStage)
 
@@ -248,7 +257,7 @@ class MainActivity : Activity() {
             openFavourites = { navigate(StageId.FAVOURITES, animate = true) },
             openTrips = { navigate(StageId.TRIPS, animate = true) },
         )
-        StageId.TRIPS -> TripsStage(scope, settings.useMph, accentNow)
+        StageId.TRIPS -> TripsStage(scope, settings.useMph, accentNow) { navigate(StageId.SETTINGS, animate = true) }
         StageId.FAVOURITES -> FavouritesStage(scope, settingsRepo, accentNow)
         StageId.OFFLINE_MAPS -> OfflineMapsStage(scope, settingsRepo, ::pickMapFile, accentNow)
     }

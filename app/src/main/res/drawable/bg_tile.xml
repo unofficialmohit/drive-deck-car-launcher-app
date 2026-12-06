@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Card: soft top-lit gradient + hairline. Themed copy built in ThemedDrawables. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android"
     android:enterFadeDuration="60"
     android:exitFadeDuration="300">
@@ -11,7 +12,7 @@
     </item>
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@color/surface" />
+            <gradient android:angle="270" android:startColor="#FF181D24" android:endColor="#FF111418" />
             <corners android:radius="@dimen/corner_panel" />
             <stroke android:width="@dimen/hairline" android:color="@color/hairline" />
         </shape>

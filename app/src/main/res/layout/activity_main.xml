@@ -234,6 +234,7 @@
                         <ImageButton
                             android:id="@+id/mini_prev"
                             style="@style/Deck.IconButton"
+                            android:background="@null"
                             android:layout_height="36dp"
                             android:contentDescription="@string/player_prev"
                             android:padding="6dp"
@@ -242,6 +243,7 @@
                         <ImageButton
                             android:id="@+id/mini_play"
                             style="@style/Deck.IconButton"
+                            android:background="@null"
                             android:layout_height="36dp"
                             android:contentDescription="@string/player_play"
                             android:padding="6dp"
@@ -250,6 +252,7 @@
                         <ImageButton
                             android:id="@+id/mini_next"
                             style="@style/Deck.IconButton"
+                            android:background="@null"
                             android:layout_height="36dp"
                             android:contentDescription="@string/player_next"
                             android:padding="6dp"
