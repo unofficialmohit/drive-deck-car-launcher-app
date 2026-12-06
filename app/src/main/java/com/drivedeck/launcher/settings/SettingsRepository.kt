@@ -25,6 +25,10 @@ data class Settings(
     // Percent added to GPS speed so it matches the car's speedometer (they read high).
     val speedCorrection: Int = 0,
     val speedLimitOn: Boolean = false,
+    val bgPattern: Boolean = true,
+    /** 0 = light, 1 = medium, 2 = busy. */
+    val bgDensity: Int = 1,
+    val bgAnimate: Boolean = true,
     val speedLimitKmh: Int = 80,
     val speedLimitBeep: Boolean = true,
     // Maps
@@ -103,6 +107,9 @@ class SettingsRepository private constructor(context: Context) {
             maxBoost = prefs.getInt(K_MAX_BOOST, d.maxBoost),
             speedCorrection = prefs.getInt(K_SPEED_CORR, d.speedCorrection),
             speedLimitOn = prefs.getBoolean(K_LIMIT_ON, d.speedLimitOn),
+            bgPattern = prefs.getBoolean(K_BG_PATTERN, d.bgPattern),
+            bgDensity = prefs.getInt(K_BG_DENSITY, d.bgDensity).coerceIn(0, 2),
+            bgAnimate = prefs.getBoolean(K_BG_ANIMATE, d.bgAnimate),
             speedLimitKmh = prefs.getInt(K_LIMIT_KMH, d.speedLimitKmh),
             speedLimitBeep = prefs.getBoolean(K_LIMIT_BEEP, d.speedLimitBeep),
             mapsWifiOnly = prefs.getBoolean(K_MAPS_WIFI, d.mapsWifiOnly),
@@ -129,6 +136,9 @@ class SettingsRepository private constructor(context: Context) {
             .putInt(K_MAX_BOOST, s.maxBoost)
             .putInt(K_SPEED_CORR, s.speedCorrection)
             .putBoolean(K_LIMIT_ON, s.speedLimitOn)
+            .putBoolean(K_BG_PATTERN, s.bgPattern)
+            .putInt(K_BG_DENSITY, s.bgDensity)
+            .putBoolean(K_BG_ANIMATE, s.bgAnimate)
             .putInt(K_LIMIT_KMH, s.speedLimitKmh)
             .putBoolean(K_LIMIT_BEEP, s.speedLimitBeep)
             .putBoolean(K_MAPS_WIFI, s.mapsWifiOnly)
@@ -155,6 +165,9 @@ class SettingsRepository private constructor(context: Context) {
         private const val K_MAX_BOOST = "volume_max_boost"
         private const val K_SPEED_CORR = "speed_correction"
         private const val K_LIMIT_ON = "speed_limit_on"
+        private const val K_BG_PATTERN = "bg_pattern"
+        private const val K_BG_DENSITY = "bg_density"
+        private const val K_BG_ANIMATE = "bg_animate"
         private const val K_LIMIT_KMH = "speed_limit_kmh"
         private const val K_LIMIT_BEEP = "speed_limit_beep"
         private const val K_MAPS_WIFI = "maps_wifi_only"

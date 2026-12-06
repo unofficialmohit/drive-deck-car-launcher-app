@@ -157,6 +157,7 @@ class MainActivity : Activity() {
 
         speedGauge = findViewById(R.id.speed_gauge)
         fullScreen = FullScreenOverlay(findViewById(R.id.fullscreen_host))
+        fullScreen.onChange = { updatePatternMotion() }
         speedGauge.contentDescription = getString(R.string.full_speed_open)
         speedGauge.setOnClickListener { openFullSpeed() }
         roadStrip = findViewById(R.id.road_strip)
@@ -364,6 +365,8 @@ class MainActivity : Activity() {
         settings = s
         speedGauge.unitLabel = getString(if (s.useMph) R.string.unit_mph else R.string.unit_kmh)
         if (old.useMph != s.useMph) renderTrip()
+        if (old.bgPattern != s.bgPattern || old.bgDensity != s.bgDensity || !bgApplied) applyBackground(force = true)
+        updatePatternMotion()
         checkSpeedLimit(lastState.speedKmh)
         speedGauge.maxValue = if (s.useMph) 120f else 180f
         if (old.useMph != s.useMph) speedGauge.setSpeed(lastSpeedKmh?.let { Units.display(it, s.useMph) })
@@ -397,6 +400,7 @@ class MainActivity : Activity() {
         if (!computePalette(settings)) return
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Palette.current.background))
         ThemeInflater.recolor(window.decorView)
+        applyBackground(force = true)
         copper = Palette.current.accent
         palette = Palette.speedColors()
         accentTarget = 0
@@ -552,6 +556,29 @@ class MainActivity : Activity() {
     private val limitGlow: View by lazy { findViewById(R.id.limit_glow) }
 
     /** "Speed limit reached" over the gauge (and the full-screen one when open). */
+    private var bgApplied = false
+
+    /** App background: plain theme colour, or the faint icon pattern (Settings → Display). */
+    private fun applyBackground(force: Boolean) {
+        if (bgApplied && !force) return
+        bgApplied = true
+        pattern?.animating = false
+        pattern = if (settings.bgPattern) com.drivedeck.launcher.ui.PatternDrawable(this, settings.bgDensity) else null
+        findViewById<View>(R.id.root).background = pattern
+        updatePatternMotion()
+    }
+
+    private var pattern: com.drivedeck.launcher.ui.PatternDrawable? = null
+
+    /**
+     * Drift whenever the setting is on and the pattern can be seen (app on
+     * screen, no full-screen view on top), driving or parked.
+     */
+    private fun updatePatternMotion() {
+        val p = pattern ?: return
+        p.animating = settings.bgAnimate && isResumedNow && !fullScreen.isOpen
+    }
+
     private val miniButtons: List<android.widget.ImageView> by lazy {
         listOf(R.id.mini_prev, R.id.mini_play, R.id.mini_next).map { findViewById(it) }
     }
@@ -806,6 +833,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         isResumedNow = true
+        updatePatternMotion()
         if (::settingsRepo.isInitialized) applyTheme()
         restartMarquee()
         stageHost.onResume()
@@ -814,6 +842,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         isResumedNow = false
+        updatePatternMotion()
         themeTicker?.cancel()
         themeTicker = null
         miniTitle.isSelected = false

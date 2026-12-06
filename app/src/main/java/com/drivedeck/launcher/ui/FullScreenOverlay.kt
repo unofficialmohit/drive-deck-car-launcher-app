@@ -20,6 +20,9 @@ class FullScreenOverlay(private val host: FrameLayout) {
         private set
     val isOpen: Boolean get() = kind != null
 
+    /** Called after opening or closing. */
+    var onChange: (() -> Unit)? = null
+
     var gauge: SpeedGaugeView? = null
         private set
     var heading: TextView? = null
@@ -67,6 +70,7 @@ class FullScreenOverlay(private val host: FrameLayout) {
     fun close(): Boolean {
         if (kind == null) return false
         kind = null
+        onChange?.invoke()
         gauge = null
         heading = null
         gps = null
@@ -90,6 +94,7 @@ class FullScreenOverlay(private val host: FrameLayout) {
         Fonts.applyTo(v)
         host.addView(v)
         kind = k
+        onChange?.invoke()
         host.alpha = 0f
         host.visibility = View.VISIBLE
         host.animate().alpha(1f).setDuration(Motion.SHORT).setInterpolator(Motion.easeOut).start()

@@ -274,4 +274,12 @@
     <string name="set_limit_beep">Beep</string>
     <string name="set_limit_beep_sub">A soft chime when the limit is crossed, then every 5 s while over it.</string>
     <string name="limit_reached">Speed limit reached</string>
+    <string name="set_bg_pattern">Background pattern</string>
+    <string name="set_bg_pattern_sub">Faint icons and emoji outlines behind the screens.</string>
+    <string name="set_bg_density">Pattern density</string>
+    <string name="bg_density_light">Light</string>
+    <string name="bg_density_medium">Medium</string>
+    <string name="bg_density_busy">Busy</string>
+    <string name="set_bg_animate">Animate pattern</string>
+    <string name="set_bg_animate_sub">Icons drift slowly across the background.</string>
 </resources>

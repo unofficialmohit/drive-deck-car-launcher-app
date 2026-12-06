@@ -192,6 +192,24 @@ class SettingsStage(
             }
         }
 
+        val densityRow = v.findViewById<View>(R.id.set_bg_density)
+        val animateRow = v.findViewById<View>(R.id.set_bg_animate)
+        densityRow.visibility = if (s.bgPattern) View.VISIBLE else View.GONE
+        animateRow.visibility = densityRow.visibility
+        toggleRow(v, R.id.set_bg_animate, R.string.set_bg_animate, R.string.set_bg_animate_sub, s.bgAnimate) { on ->
+            repo.update { it.copy(bgAnimate = on) }
+        }
+        toggleRow(v, R.id.set_bg_pattern, R.string.set_bg_pattern, R.string.set_bg_pattern_sub, s.bgPattern) { on ->
+            repo.update { it.copy(bgPattern = on) }
+            densityRow.visibility = if (on) View.VISIBLE else View.GONE
+            animateRow.visibility = densityRow.visibility
+        }
+        segmentedRow(
+            v, R.id.set_bg_density, R.string.set_bg_density,
+            arrayOf(ctx.getString(R.string.bg_density_light), ctx.getString(R.string.bg_density_medium), ctx.getString(R.string.bg_density_busy)),
+            s.bgDensity,
+        ) { i -> repo.update { it.copy(bgDensity = i) } }
+
         // --- Speed limit warning
         val limitBlock = v.findViewById<View>(R.id.limit_block)
         limitBlock.visibility = if (s.speedLimitOn) View.VISIBLE else View.GONE
@@ -440,6 +458,8 @@ class SettingsStage(
             sliderValues[i].alpha = if (s.speedColors) 1f else 0.35f
         }
         colorBar?.set(s.threshold1, s.threshold2, s.threshold3, s.speedColors, s.useMph)
+        // Colour bar + threshold sliders only matter when Speed colours is on.
+        thresholdBlock?.visibility = if (s.speedColors) View.VISIBLE else View.GONE
     }
 
     // ------------------------------------------------------------------ rows
