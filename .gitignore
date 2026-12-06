@@ -4,7 +4,7 @@ local.properties
 .idea/
 *.iml
 keystore.properties
-*.jks
-*.keystore
+# *.jks
+# *.keystore
 dist/
 .DS_Store

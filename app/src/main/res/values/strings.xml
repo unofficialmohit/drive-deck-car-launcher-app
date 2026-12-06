@@ -69,6 +69,14 @@
     <string name="set_audio">Audio</string>
     <string name="set_bluetooth">Bluetooth music</string>
     <string name="set_bluetooth_sub">Show and control music from a connected phone. Off removes every Bluetooth control.</string>
+    <string name="set_lyrics">Enable lyrics</string>
+    <string name="set_lyrics_sub">Show a lyrics button on the Music screen to view embedded or .lrc lyrics.</string>
+    <string name="set_music_sort">Sort music library</string>
+    <string name="set_music_sort_value">%1$s  ›</string>
+    <string name="sort_az">A-Z</string>
+    <string name="sort_za">Z-A</string>
+    <string name="sort_date_added">Date Added</string>
+    <string name="sort_date_modified">Date Modified</string>
     <string name="set_speed_volume">Speed-based volume</string>
     <string name="set_speed_volume_sub">Turns music up a step as you drive faster. Your volume knob always wins.</string>
     <string name="set_sensitivity">Sensitivity</string>
@@ -96,6 +104,12 @@
     <string name="music_library">Library</string>
     <string name="music_show_list">Show song list</string>
     <string name="music_hide_list">Hide song list</string>
+    <string name="music_search_hint">Search music</string>
+    <string name="music_search_clear">Clear search</string>
+    <string name="music_search_empty">No matching songs</string>
+    <string name="music_lyrics">Show lyrics</string>
+    <string name="lyrics_close">Close lyrics</string>
+    <string name="lyrics_none">No lyrics embedded for this track.</string>
     <string name="music_bt_status">Playing from %1$s</string>
     <string name="music_bt_status_plain">Playing from your phone</string>
     <string name="music_source_local">Local</string>

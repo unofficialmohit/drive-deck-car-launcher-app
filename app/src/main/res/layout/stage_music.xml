@@ -34,6 +34,14 @@
                 android:layout_gravity="start|center_vertical"
                 android:contentDescription="@string/music_show_list"
                 android:src="@drawable/ic_queue" />
+
+            <ImageButton
+                android:id="@+id/music_lyrics"
+                style="@style/Deck.MapButton"
+                android:layout_gravity="end|center_vertical"
+                android:contentDescription="@string/music_lyrics"
+                android:src="@drawable/ic_lyrics"
+                android:visibility="invisible" />
         </FrameLayout>
 
         <LinearLayout
@@ -41,8 +49,9 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:gravity="center_vertical"
-            android:paddingTop="16dp"
-            android:orientation="vertical">
+            android:orientation="vertical"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp">
 
         <ImageView
             android:id="@+id/music_art"
@@ -83,19 +92,19 @@
                 style="@style/Deck.Text.Label.Muted"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="4dp"
                 android:visibility="invisible" />
         </LinearLayout>
 
         <com.drivedeck.launcher.ui.SliderView
             android:id="@+id/music_seek"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" />
+            android:layout_height="wrap_content" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="-8dp"
             android:orientation="horizontal">
 
             <TextView
@@ -119,9 +128,15 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
             android:gravity="center"
             android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/music_shuffle"
+                style="@style/Deck.IconButton"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@string/music_shuffle"
+                android:src="@drawable/ic_shuffle" />
 
             <ImageButton
                 android:id="@+id/music_prev"
@@ -148,6 +163,13 @@
                 android:contentDescription="@string/player_next"
                 android:src="@drawable/ic_next" />
 
+            <ImageButton
+                android:id="@+id/music_repeat"
+                style="@style/Deck.IconButton"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/music_repeat"
+                android:src="@drawable/ic_repeat" />
+
         </LinearLayout>
 
         <!-- Bluetooth problems (no device, permission, notification access); tap to fix when possible -->
@@ -156,31 +178,10 @@
             style="@style/Deck.Text.Small"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="14dp"
             android:gravity="center"
             android:textColor="@color/text_secondary"
             android:visibility="invisible" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center"
-            android:orientation="horizontal">
-
-            <ImageButton
-                android:id="@+id/music_shuffle"
-                style="@style/Deck.IconButton"
-                android:layout_marginEnd="16dp"
-                android:contentDescription="@string/music_shuffle"
-                android:src="@drawable/ic_shuffle" />
-
-            <ImageButton
-                android:id="@+id/music_repeat"
-                style="@style/Deck.IconButton"
-                android:contentDescription="@string/music_repeat"
-                android:src="@drawable/ic_repeat" />
-        </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
@@ -223,6 +224,53 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFeatureSettings="tnum" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/music_search_box"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginStart="@dimen/row_padding"
+            android:layout_marginTop="6dp"
+            android:layout_marginEnd="@dimen/row_padding"
+            android:layout_marginBottom="6dp"
+            android:addStatesFromChildren="true"
+            android:background="@drawable/bg_input"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/music_search"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="@string/music_search_hint"
+                android:imeOptions="actionSearch|flagNoExtractUi|flagNoFullscreen"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:paddingStart="14dp"
+                android:paddingEnd="8dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_muted"
+                android:textCursorDrawable="@null"
+                android:textSize="@dimen/text_small" />
+
+            <ImageButton
+                android:id="@+id/music_search_clear"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:layout_marginEnd="2dp"
+                android:background="@null"
+                android:contentDescription="@string/music_search_clear"
+                android:padding="11dp"
+                android:rotation="45"
+                android:scaleType="fitCenter"
+                android:soundEffectsEnabled="false"
+                android:src="@drawable/ic_plus"
+                android:tint="@color/text_primary"
+                android:visibility="gone" />
         </LinearLayout>
 
         <FrameLayout

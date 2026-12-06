@@ -36,7 +36,10 @@ import com.drivedeck.launcher.drive.GpsStatus
 import com.drivedeck.launcher.drive.SpeedEstimator
 import com.drivedeck.launcher.drive.TrackInfo
 import com.drivedeck.launcher.music.LibraryState
+import com.drivedeck.launcher.music.Lyrics
+import com.drivedeck.launcher.music.LyricsReader
 import com.drivedeck.launcher.music.MusicControls
+import com.drivedeck.launcher.music.Track
 import com.drivedeck.launcher.maps.MapImport
 import com.drivedeck.launcher.apps.IconCache
 import com.drivedeck.launcher.map.MapEngine
@@ -57,6 +60,7 @@ import com.drivedeck.launcher.stage.StageId
 import com.drivedeck.launcher.ui.DockTabView
 import com.drivedeck.launcher.ui.Fonts
 import com.drivedeck.launcher.ui.FullScreenOverlay
+import com.drivedeck.launcher.ui.LyricsOverlay
 import com.drivedeck.launcher.ui.Motion
 import com.drivedeck.launcher.ui.PanelDrawable
 import com.drivedeck.launcher.ui.RoadStripView
@@ -119,6 +123,12 @@ class MainActivity : Activity() {
 
     private var lastState = DriveState()
     private var lastLibrary = LibraryState()
+
+    private var lyricsOverlay: LyricsOverlay? = null
+    private var cachedLyricsTrackId: Long = Long.MIN_VALUE
+    private var cachedLyrics: Lyrics? = null
+    private var cachedLyricsWithPath = false
+    private var lyricsJob: Job? = null
 
     private var bound = false
     private var collectJob: Job? = null
@@ -250,7 +260,16 @@ class MainActivity : Activity() {
             onFullscreen = ::setMapFullscreen,
         )
         StageId.MUSIC -> MusicStage(
-            scope, { controls }, { onboarding.show() }, accentNow, lastState, lastLibrary,
+            scope,
+            { controls },
+            { onboarding.show() },
+            accentNow,
+            lastState,
+            lastLibrary,
+            lyricsEnabled = settings.lyricsEnabled,
+            hasLyrics = settings.lyricsEnabled && lastState.audioSource == AudioSource.LOCAL &&
+                lastState.track?.id == cachedLyricsTrackId && cachedLyrics != null,
+            onOpenLyrics = ::openLyrics,
         )
         StageId.APPS -> AppsStage(scope)
         StageId.SETTINGS -> SettingsStage(
@@ -352,6 +371,7 @@ class MainActivity : Activity() {
     }
 
     private fun navigate(id: StageId, animate: Boolean) {
+        if (lyricsOverlay?.isOpen == true) lyricsOverlay?.close()
         if (mapFullscreen && id != StageId.MAP) setMapFullscreen(false)
         stageHost.show(id, animate)
         applyAccent(accentNow) // new screen picks up the live accent right away
@@ -379,6 +399,16 @@ class MainActivity : Activity() {
         val clockPattern = if (s.use24h) "HH:mm" else "h:mm a"
         panelClock.format12Hour = clockPattern
         panelClock.format24Hour = clockPattern
+        if (old.lyricsEnabled != s.lyricsEnabled) {
+            (stageHost.currentStage as? MusicStage)?.setLyricsEnabled(s.lyricsEnabled)
+            if (s.lyricsEnabled) {
+                refreshLyrics(lastState)
+            } else {
+                clearLyricsCache()
+                (stageHost.currentStage as? MusicStage)?.setHasLyrics(false)
+                lyricsOverlay?.close()
+            }
+        }
         updateAccentTarget()
     }
 
@@ -467,6 +497,7 @@ class MainActivity : Activity() {
         miniBoost.backgroundTintList = ColorStateList.valueOf(color)
         // Bottom-bar player buttons follow the live (speed) accent too.
         ColorStateList.valueOf(color).let { c -> miniButtons.forEach { it.imageTintList = c } }
+        lyricsOverlay?.updateAccent(color)
         when (val stage = stageHost.currentStage) {
             is SettingsStage -> stage.onAccent(color)
             is MusicStage -> stage.onAccent(color)
@@ -503,6 +534,99 @@ class MainActivity : Activity() {
     private fun onLibrary(lib: LibraryState) {
         lastLibrary = lib
         (stageHost.currentStage as? MusicStage)?.setLibrary(lib)
+        if (settings.lyricsEnabled && lastState.audioSource == AudioSource.LOCAL && lastState.track != null) {
+            refreshLyrics(lastState)
+        }
+    }
+
+    private fun trackFor(info: TrackInfo): Track =
+        lastLibrary.tracks.firstOrNull { it.id == info.id }
+            ?: Track(info.id, info.title, info.artist, info.album, info.albumId, 0L)
+
+    private fun clearLyricsCache() {
+        lyricsJob?.cancel()
+        lyricsJob = null
+        cachedLyricsTrackId = Long.MIN_VALUE
+        cachedLyrics = null
+        cachedLyricsWithPath = false
+    }
+
+    private fun refreshLyrics(state: DriveState) {
+        val info = state.track
+        if (!settings.lyricsEnabled || state.audioSource != AudioSource.LOCAL || info == null) {
+            clearLyricsCache()
+            (stageHost.currentStage as? MusicStage)?.setHasLyrics(false)
+            if (lyricsOverlay?.isOpen == true && (!settings.lyricsEnabled || state.audioSource != AudioSource.LOCAL)) {
+                lyricsOverlay?.close()
+            } else if (lyricsOverlay?.isOpen == true && info == null) {
+                lyricsOverlay?.show("", "", Long.MIN_VALUE, null)
+            }
+            return
+        }
+        val track = trackFor(info)
+        val hasPath = track.path != null
+        val needsLoad = info.id != cachedLyricsTrackId || (cachedLyrics == null && !cachedLyricsWithPath && hasPath)
+        if (!needsLoad) {
+            (stageHost.currentStage as? MusicStage)?.setHasLyrics(cachedLyrics != null)
+            if (lyricsOverlay?.isOpen == true && lyricsOverlay?.trackId != info.id) {
+                lyricsOverlay?.show(info.title, info.artist, info.id, cachedLyrics)
+            }
+            return
+        }
+        loadLyricsFor(info, track, updateOverlayNow = false)
+    }
+
+    private fun loadLyricsFor(info: TrackInfo, track: Track, updateOverlayNow: Boolean) {
+        lyricsJob?.cancel()
+        cachedLyricsTrackId = info.id
+        cachedLyrics = null
+        cachedLyricsWithPath = track.path != null
+        (stageHost.currentStage as? MusicStage)?.setHasLyrics(false)
+        if (updateOverlayNow) {
+            lyricsOverlay?.show(info.title, info.artist, info.id, null)
+        }
+        val app = applicationContext
+        lyricsJob = scope.launch {
+            val found = withContext(Dispatchers.IO) { LyricsReader.load(app, track) }
+            if (cachedLyricsTrackId != info.id) return@launch
+            cachedLyrics = found
+            (stageHost.currentStage as? MusicStage)?.setHasLyrics(found != null)
+            if (lyricsOverlay?.isOpen == true && lastState.track?.id == info.id && lastState.audioSource == AudioSource.LOCAL) {
+                lyricsOverlay?.show(info.title, info.artist, info.id, found)
+            }
+        }
+    }
+
+    private fun openLyrics() {
+        fullScreen.close()
+        if (mapFullscreen) setMapFullscreen(false)
+        findViewById<View>(R.id.stage_and_dock).visibility = View.GONE
+        val overlay = lyricsOverlay ?: LyricsOverlay(
+            host = findViewById(R.id.right_pane),
+            scope = scope,
+            position = { controls?.positionMs() ?: lastState.positionMs },
+            seekTo = { controls?.seekTo(it) },
+            onClose = {
+                if (!isDestroyed) findViewById<View>(R.id.stage_and_dock).visibility = View.VISIBLE
+                lyricsOverlay = null
+                updatePatternMotion()
+            },
+        ).also { lyricsOverlay = it }
+        overlay.updateAccent(accentNow)
+        val info = lastState.track
+        if (info == null || lastState.audioSource != AudioSource.LOCAL) {
+            overlay.show("", "", Long.MIN_VALUE, null)
+            updatePatternMotion()
+            return
+        }
+        val track = trackFor(info)
+        if (cachedLyricsTrackId == info.id && (lyricsJob?.isActive != true || cachedLyricsWithPath || track.path == null)) {
+            overlay.show(info.title, info.artist, info.id, cachedLyrics)
+            updatePatternMotion()
+        } else {
+            loadLyricsFor(info, track, updateOverlayNow = true)
+            updatePatternMotion()
+        }
     }
 
     // ------------------------------------------------------------------ render
@@ -610,6 +734,7 @@ class MainActivity : Activity() {
         renderHeading(state.bearing)
         renderMiniPlayer(state)
         renderFullSpeed(state)
+        refreshLyrics(state)
         when (val stage = stageHost.currentStage) {
             is MusicStage -> stage.render(state)
             is MapStage -> stage.render(state)
@@ -780,6 +905,7 @@ class MainActivity : Activity() {
         setIntent(intent)
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             hideKeyboard()
+            lyricsOverlay?.close()
             fullScreen.close()
             navigate(StageId.HOME, animate = stageHost.currentId != StageId.HOME)
         }
@@ -790,6 +916,10 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (onboarding.isShowing) return
         if (fullScreen.close()) return
+        if (lyricsOverlay?.isOpen == true) {
+            lyricsOverlay?.close()
+            return
+        }
         if (mapFullscreen) { // Back leaves the full-screen map first
             setMapFullscreen(false)
             return
@@ -874,6 +1004,11 @@ class MainActivity : Activity() {
             else -> Unit
         }
         MapEngine.releaseTileBitmaps()
+        if (lyricsOverlay?.isOpen != true) {
+            cachedLyricsTrackId = Long.MIN_VALUE
+            cachedLyrics = null
+            cachedLyricsWithPath = false
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -882,6 +1017,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        lyricsJob?.cancel()
+        lyricsOverlay?.close()
         accentAnimator?.cancel()
         limitFlash?.cancel()
         beeper?.release()

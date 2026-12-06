@@ -19,7 +19,7 @@ object MusicLibrary {
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, permission()) == PackageManager.PERMISSION_GRANTED
 
-    fun scan(context: Context): List<Track> {
+    fun scan(context: Context, sortMode: MusicSort = MusicSort.DATE_MODIFIED): List<Track> {
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -28,6 +28,8 @@ object MusicLibrary {
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
             MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.DATE_ADDED,
+            MediaStore.Audio.Media.DATE_MODIFIED,
         )
         val knownPaths = HashSet<String>()
         val result = ArrayList<Track>()
@@ -51,6 +53,8 @@ object MusicLibrary {
             val iAlbumId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val iDuration = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val iData = c.getColumnIndex(MediaStore.Audio.Media.DATA)
+            val iAdded = c.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+            val iModified = c.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
             while (c.moveToNext()) {
                 if (iData >= 0) c.getString(iData)?.let { knownPaths += it }
                 val duration = c.getLong(iDuration)
@@ -62,6 +66,8 @@ object MusicLibrary {
                     album = clean(c.getString(iAlbum)) ?: "",
                     albumId = c.getLong(iAlbumId),
                     durationMs = duration,
+                    dateAdded = if (iAdded >= 0) c.getLong(iAdded) else 0L,
+                    dateModified = if (iModified >= 0) c.getLong(iModified) else 0L,
                 )
             }
         }
@@ -69,8 +75,18 @@ object MusicLibrary {
         // scanner (e.g. Topway: /storage/usbdisk, /storage/extsd0), so MediaStore
         // never lists them. Walk those folders directly as well.
         for (root in removableRoots()) scanFolder(root, root, knownPaths, result)
-        result.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-        return result
+        return sort(result, sortMode)
+    }
+
+    fun sort(tracks: List<Track>, mode: MusicSort): List<Track> = when (mode) {
+        MusicSort.TITLE_ASC -> tracks.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        MusicSort.TITLE_DESC -> tracks.sortedWith(compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.title })
+        MusicSort.DATE_ADDED -> tracks.sortedWith(
+            compareByDescending<Track> { it.dateAdded }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+        )
+        MusicSort.DATE_MODIFIED -> tracks.sortedWith(
+            compareByDescending<Track> { it.dateModified }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title },
+        )
     }
 
     private val AUDIO_EXT = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "amr", "3gp", "mka")
@@ -114,6 +130,7 @@ object MusicLibrary {
             val path = try { f.canonicalPath } catch (e: Exception) { f.path }
             if (path in known || f.path in known) continue // already listed by MediaStore
             known += path
+            val modSec = f.lastModified() / 1000L
             out += Track(
                 // Stable negative id from the path (MediaStore ids are positive).
                 id = -(path.hashCode().toLong() and 0x7fffffffL) - 1L,
@@ -123,6 +140,8 @@ object MusicLibrary {
                 albumId = 0L,
                 durationMs = 0L,
                 path = path,
+                dateAdded = modSec,
+                dateModified = modSec,
             )
         }
     }

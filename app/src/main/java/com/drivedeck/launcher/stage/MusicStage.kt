@@ -2,13 +2,20 @@ package com.drivedeck.launcher.stage
 
 import com.drivedeck.launcher.ui.Palette
 import com.drivedeck.launcher.ui.HoldSeek
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -45,6 +52,9 @@ class MusicStage(
     private var accent: Int,
     private var lastState: DriveState,
     private var lastLibrary: LibraryState,
+    private var lyricsEnabled: Boolean = false,
+    private var hasLyrics: Boolean = false,
+    private val onOpenLyrics: () -> Unit = {},
 ) : Stage(StageId.MUSIC) {
 
     private var art: ImageView? = null
@@ -62,6 +72,7 @@ class MusicStage(
     private var side: View? = null
     private var divider: View? = null
     private var listToggle: ImageButton? = null
+    private var lyricsBtn: ImageButton? = null
     private var btNotice: TextView? = null
     private var transport: List<ImageButton> = emptyList()
     private var btStatus: TextView? = null
@@ -69,7 +80,11 @@ class MusicStage(
     private var empty: View? = null
     private var emptyText: TextView? = null
     private var emptyAction: TextView? = null
+    private var searchBox: View? = null
+    private var searchInput: EditText? = null
+    private var searchClear: ImageButton? = null
     private var adapter: TrackAdapter? = null
+    private var searchQuery = ""
 
     private var artJob: Job? = null
     private var artTrackId = Long.MIN_VALUE
@@ -122,6 +137,9 @@ class MusicStage(
                 if (listOpen) scrollToCurrent()
             }
         }
+        lyricsBtn = v.findViewById<ImageButton>(R.id.music_lyrics).apply {
+            setOnClickListener { onOpenLyrics() }
+        }
         count = v.findViewById(R.id.music_count)
         empty = v.findViewById(R.id.music_empty)
         emptyText = v.findViewById(R.id.music_empty_text)
@@ -141,13 +159,57 @@ class MusicStage(
         shuffle = v.findViewById<ImageButton>(R.id.music_shuffle).apply { setOnClickListener { controls()?.toggleShuffle() } }
         repeat = v.findViewById<ImageButton>(R.id.music_repeat).apply { setOnClickListener { controls()?.cycleRepeat() } }
 
-        adapter = TrackAdapter { id -> controls()?.playTrack(id) }
+        adapter = TrackAdapter { id ->
+            hideSearchKeyboard()
+            controls()?.playTrack(id)
+        }
         list = v.findViewById<RecyclerView>(R.id.music_list).apply {
             layoutManager = LinearLayoutManager(ctx)
             adapter = this@MusicStage.adapter
             setHasFixedSize(true)
             itemAnimator = null // no change flashes; calm list
         }
+
+        searchBox = v.findViewById(R.id.music_search_box)
+        searchClear = v.findViewById<ImageButton>(R.id.music_search_clear).apply {
+            setOnClickListener {
+                searchInput?.setText("")
+                searchInput?.requestFocus()
+            }
+        }
+        searchInput = v.findViewById<EditText>(R.id.music_search).apply {
+            if (searchQuery.isNotEmpty()) setText(searchQuery)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) {
+                    val next = s?.toString().orEmpty()
+                    if (next == searchQuery) return
+                    val wasBlank = searchQuery.isBlank()
+                    searchQuery = next
+                    updateSearchClear()
+                    val filtered = filterTracks(lastLibrary.tracks, searchQuery)
+                    adapter?.submit(filtered)
+                    renderRightPanel(lastState, lastLibrary)
+                    if (searchQuery.isNotBlank()) {
+                        list?.scrollToPosition(0)
+                    } else if (!wasBlank && lastState.audioSource == AudioSource.LOCAL) {
+                        scrollToCurrent()
+                    }
+                }
+            })
+            setOnEditorActionListener { _, actionId, event ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH ||
+                    (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_UP)
+                ) {
+                    hideSearchKeyboard()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        updateSearchClear()
 
         onAccent(accent)
         setLibrary(lastLibrary)
@@ -156,6 +218,8 @@ class MusicStage(
     }
 
     override fun onDestroyView() {
+        hideSearchKeyboard()
+        searchQuery = ""
         listOpen = false
         closeOverlay()
         artJob?.cancel()
@@ -167,8 +231,9 @@ class MusicStage(
         list?.adapter = null
         art = null; title = null; artist = null; seek = null; elapsed = null; total = null
         play = null; shuffle = null; repeat = null; list = null; sourcePicker = null; listLabel = null; count = null
-        side = null; divider = null; listToggle = null; btStatus = null; btNotice = null; transport = emptyList()
-        empty = null; emptyText = null; emptyAction = null; adapter = null
+        side = null; divider = null; listToggle = null; lyricsBtn = null; btStatus = null; btNotice = null; transport = emptyList()
+        empty = null; emptyText = null; emptyAction = null
+        searchBox = null; searchInput = null; searchClear = null; adapter = null
         shownPlayIcon = 0
         shownTrack = UNSET_TRACK
         shownSource = null
@@ -190,15 +255,39 @@ class MusicStage(
         transport.forEach { it.imageTintList = ColorStateList.valueOf(color) }
         emptyAction?.setTextColor(color)
         // Theme changes also land here: refresh the list button's icon colour.
+        updateSearchClear()
         if (listToggle != null) renderRightPanel(lastState, lastLibrary)
+    }
+
+    fun setLyricsEnabled(enabled: Boolean) {
+        if (lyricsEnabled == enabled) return
+        lyricsEnabled = enabled
+        renderLyricsButton(lastState)
+    }
+
+    fun setHasLyrics(has: Boolean) {
+        if (hasLyrics == has) return
+        hasLyrics = has
+        renderLyricsButton(lastState)
+    }
+
+    private fun renderLyricsButton(state: DriveState) {
+        val btn = lyricsBtn ?: return
+        val visible = lyricsEnabled && state.audioSource == AudioSource.LOCAL
+        btn.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+        if (visible) {
+            btn.imageTintList = ColorStateList.valueOf(
+                if (hasLyrics) accent else Palette.color(R.color.text_primary),
+            )
+        }
     }
 
     fun setLibrary(lib: LibraryState) {
         lastLibrary = lib
         val a = adapter ?: return
-        a.submit(lib.tracks)
+        a.submit(filterTracks(lib.tracks, searchQuery))
         renderRightPanel(lastState, lib)
-        if (lastState.audioSource == AudioSource.LOCAL) scrollToCurrent()
+        if (lastState.audioSource == AudioSource.LOCAL && searchQuery.isBlank()) scrollToCurrent()
     }
 
     fun render(state: DriveState) {
@@ -326,6 +415,7 @@ class MusicStage(
                 }
             }
             listToggle?.visibility = View.INVISIBLE
+            renderLyricsButton(state)
             btStatus?.visibility = if (problem) View.INVISIBLE else View.VISIBLE
             btStatus?.text = if (!state.btDeviceName.isNullOrBlank()) {
                 ctx.getString(R.string.music_bt_status, state.btDeviceName)
@@ -345,18 +435,22 @@ class MusicStage(
         listToggle?.imageTintList = android.content.res.ColorStateList.valueOf(
             if (listOpen) accent else Palette.color(R.color.text_primary),
         )
+        renderLyricsButton(state)
         setSide(false)
         if (listOpen) openOverlay() else closeOverlay()
 
+        val shown = filterTracks(lib.tracks, searchQuery)
         listLabel?.setText(R.string.music_library)
         count?.text = if (lib.status == LibraryState.Status.READY) {
-            ctx.resources.getQuantityString(R.plurals.music_count, lib.tracks.size, lib.tracks.size)
+            ctx.resources.getQuantityString(R.plurals.music_count, shown.size, shown.size)
         } else ""
+        searchBox?.visibility = if (lib.tracks.isNotEmpty()) View.VISIBLE else View.GONE
 
         val (text, action) = when {
             lib.status == LibraryState.Status.NO_PERMISSION -> R.string.music_no_permission to R.string.music_allow
             lib.status == LibraryState.Status.SCANNING && lib.tracks.isEmpty() -> R.string.music_scanning to 0
             lib.tracks.isEmpty() -> R.string.music_empty to R.string.music_rescan
+            shown.isEmpty() -> R.string.music_search_empty to 0
             else -> 0 to 0
         }
         empty?.visibility = if (text != 0) View.VISIBLE else View.GONE
@@ -422,6 +516,7 @@ class MusicStage(
     }
 
     private fun closeOverlay() {
+        hideSearchKeyboard()
         val layer = overlay ?: return
         val s = side
         if (s != null && s.parent === layer) {
@@ -439,7 +534,24 @@ class MusicStage(
     }
 
     override fun onHidden() {
+        hideSearchKeyboard()
         if (listOpen) closeList()
+    }
+
+    private fun updateSearchClear() {
+        val btn = searchClear ?: return
+        val hasText = searchQuery.isNotEmpty()
+        btn.visibility = if (hasText) View.VISIBLE else View.GONE
+        if (hasText) {
+            btn.imageTintList = ColorStateList.valueOf(Palette.color(R.color.text_primary))
+        }
+    }
+
+    private fun hideSearchKeyboard() {
+        val et = searchInput ?: return
+        val imm = et.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(et.windowToken, 0)
+        et.clearFocus()
     }
 
     private fun setSide(show: Boolean) {
@@ -580,6 +692,16 @@ class MusicStage(
         private var listOpen = false
 
         private val UNSET_TRACK = TrackInfo(Long.MIN_VALUE, "", "", "", Long.MIN_VALUE)
+
+        private fun filterTracks(tracks: List<Track>, query: String): List<Track> {
+            val q = query.trim()
+            if (q.isEmpty()) return tracks
+            return tracks.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    it.artist.contains(q, ignoreCase = true) ||
+                    it.album.contains(q, ignoreCase = true)
+            }
+        }
 
         fun formatTime(totalSec: Long): String {
             val s = totalSec.coerceAtLeast(0)

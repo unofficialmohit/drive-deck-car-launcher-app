@@ -3,6 +3,7 @@ package com.drivedeck.launcher.settings
 import android.content.Context
 import android.content.SharedPreferences
 import android.text.format.DateFormat
+import com.drivedeck.launcher.music.MusicSort
 import com.drivedeck.launcher.volume.SpeedVolumeLogic
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +37,8 @@ data class Settings(
     val mapsWifiOnly: Boolean = false,
     // Bluetooth: false hides every Bluetooth control and stops listening to phones.
     val bluetoothMusic: Boolean = true,
+    val lyricsEnabled: Boolean = false,
+    val musicSort: MusicSort = MusicSort.DATE_MODIFIED,
     // Home: up to 6 favourite apps ("package/activity"), in display order.
     val favouriteApps: List<String> = emptyList(),
     // Appearance: AppTheme ordinal, AMOLED black, and the day window (minutes since midnight)
@@ -116,6 +119,8 @@ class SettingsRepository private constructor(context: Context) {
             speedLimitBeep = prefs.getBoolean(K_LIMIT_BEEP, d.speedLimitBeep),
             mapsWifiOnly = prefs.getBoolean(K_MAPS_WIFI, d.mapsWifiOnly),
             bluetoothMusic = prefs.getBoolean(K_BT_MUSIC, d.bluetoothMusic),
+            lyricsEnabled = prefs.getBoolean(K_LYRICS, d.lyricsEnabled),
+            musicSort = MusicSort.fromKey(prefs.getString(K_MUSIC_SORT, d.musicSort.key)),
             favouriteApps = prefs.getString(K_FAVS, "").orEmpty().split('\n').filter { it.isNotBlank() },
             theme = prefs.getInt(K_THEME, d.theme),
             pureBlack = prefs.getBoolean(K_PURE_BLACK, d.pureBlack),
@@ -146,6 +151,8 @@ class SettingsRepository private constructor(context: Context) {
             .putBoolean(K_LIMIT_BEEP, s.speedLimitBeep)
             .putBoolean(K_MAPS_WIFI, s.mapsWifiOnly)
             .putBoolean(K_BT_MUSIC, s.bluetoothMusic)
+            .putBoolean(K_LYRICS, s.lyricsEnabled)
+            .putString(K_MUSIC_SORT, s.musicSort.key)
             .putString(K_FAVS, s.favouriteApps.joinToString("\n"))
             .putInt(K_THEME, s.theme)
             .putBoolean(K_PURE_BLACK, s.pureBlack)
@@ -176,6 +183,8 @@ class SettingsRepository private constructor(context: Context) {
         private const val K_LIMIT_BEEP = "speed_limit_beep"
         private const val K_MAPS_WIFI = "maps_wifi_only"
         private const val K_BT_MUSIC = "bluetooth_music"
+        private const val K_LYRICS = "enable_lyrics"
+        private const val K_MUSIC_SORT = "music_sort"
         private const val K_FAVS = "favourite_apps"
         private const val K_THEME = "theme"
         private const val K_PURE_BLACK = "pure_black"

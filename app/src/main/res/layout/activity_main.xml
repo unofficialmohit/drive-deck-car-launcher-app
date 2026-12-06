@@ -154,17 +154,23 @@
             android:layout_height="match_parent" />
 
         <!-- ===================== STAGE + DOCK (~68%) ===================== -->
-        <LinearLayout
+        <FrameLayout
+            android:id="@+id/right_pane"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_weight="68"
-            android:orientation="vertical">
+            android:layout_weight="68">
 
-            <FrameLayout
-                android:id="@+id/stage_host"
+            <LinearLayout
+                android:id="@+id/stage_and_dock"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1" />
+                android:layout_height="match_parent"
+                android:orientation="vertical">
+
+                <FrameLayout
+                    android:id="@+id/stage_host"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
 
             <View
                 android:id="@+id/dock_hairline"
@@ -296,7 +302,8 @@
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
-        </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
     </LinearLayout>
 
     <!-- Full-screen speedometer / clock (built on demand, removed on close). -->

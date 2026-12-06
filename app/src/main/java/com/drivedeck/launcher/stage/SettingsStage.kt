@@ -26,6 +26,7 @@ import com.drivedeck.launcher.ui.Themes
 import com.drivedeck.launcher.ui.SwatchDrawable
 import com.drivedeck.launcher.ui.Fonts
 import com.drivedeck.launcher.maps.MapFiles
+import com.drivedeck.launcher.music.MusicSort
 import com.drivedeck.launcher.volume.SpeedVolumeLogic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -159,6 +160,14 @@ class SettingsStage(
         val btToggle = toggleRow(v, R.id.set_bluetooth, R.string.set_bluetooth, R.string.set_bluetooth_sub, s.bluetoothMusic) { on ->
             repo.update { it.copy(bluetoothMusic = on) }
         }
+        val lyricsToggle = toggleRow(v, R.id.set_lyrics, R.string.set_lyrics, R.string.set_lyrics_sub, s.lyricsEnabled) { on ->
+            repo.update { it.copy(lyricsEnabled = on) }
+        }
+        valueRow(v, R.id.set_music_sort, R.string.set_music_sort, ctx.getString(R.string.set_music_sort_value, sortLabel(ctx, s.musicSort)))
+        v.findViewById<View>(R.id.set_music_sort).apply {
+            ThemeInflater.setBackground(this, R.drawable.bg_row)
+            setOnClickListener { pickMusicSort() }
+        }
 
         val volumeToggle = toggleRow(v, R.id.set_speed_volume, R.string.set_speed_volume, R.string.set_speed_volume_sub, s.speedVolume) { on ->
             repo.update { it.copy(speedVolume = on) }
@@ -280,7 +289,7 @@ class SettingsStage(
             setOnClickListener { openOfflineMaps() }
         }
 
-        toggles = arrayOf(colorsToggle, roadToggle, btToggle, volumeToggle, wifiToggle) + toggles
+        toggles = arrayOf(colorsToggle, roadToggle, btToggle, lyricsToggle, volumeToggle, wifiToggle) + toggles
         refreshAudio()
 
         // --- About
@@ -428,6 +437,34 @@ class SettingsStage(
         return java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(cal.time) + "  ›"
     }
 
+    private fun pickMusicSort() {
+        val v = root ?: return
+        val ctx = v.context
+        val options = MusicSort.values()
+        val labels = Array(options.size) { sortLabel(ctx, options[it]) }
+        android.app.AlertDialog.Builder(ctx)
+            .setTitle(R.string.set_music_sort)
+            .setSingleChoiceItems(labels, repo.current.musicSort.ordinal) { dlg, which ->
+                val chosen = options[which]
+                repo.update { it.copy(musicSort = chosen) }
+                valueRow(
+                    v, R.id.set_music_sort, R.string.set_music_sort,
+                    ctx.getString(R.string.set_music_sort_value, sortLabel(ctx, chosen)),
+                )
+                dlg.dismiss()
+            }
+            .show()
+    }
+
+    private fun sortLabel(ctx: Context, sort: MusicSort): String = ctx.getString(
+        when (sort) {
+            MusicSort.TITLE_ASC -> R.string.sort_az
+            MusicSort.TITLE_DESC -> R.string.sort_za
+            MusicSort.DATE_ADDED -> R.string.sort_date_added
+            MusicSort.DATE_MODIFIED -> R.string.sort_date_modified
+        },
+    )
+
     private fun refreshAudio() {
         val s = repo.current
         val ctx = root?.context ?: return
@@ -502,12 +539,14 @@ class SettingsStage(
         val v = root ?: return
         openSection = headerId
         v.findViewById<View>(R.id.settings_tiles).visibility = if (headerId == 0) View.VISIBLE else View.GONE
+        val scroll = v.findViewById<android.widget.ScrollView>(R.id.settings_scroll)
+        scroll.visibility = if (headerId == 0) View.GONE else View.VISIBLE
         for ((h, b) in sections) {
             val vis = if (h == headerId) View.VISIBLE else View.GONE
             v.findViewById<View>(h).visibility = vis
             v.findViewById<View>(b).visibility = vis
         }
-        (v as? android.widget.ScrollView)?.scrollTo(0, 0)
+        scroll.scrollTo(0, 0)
     }
 
     /** Back: from a section page to the overview. @return true if handled. */

@@ -38,6 +38,7 @@ import com.drivedeck.launcher.music.LibraryState
 import com.drivedeck.launcher.music.MusicController
 import com.drivedeck.launcher.music.MusicControls
 import com.drivedeck.launcher.music.MusicLibrary
+import com.drivedeck.launcher.music.MusicSort
 import com.drivedeck.launcher.settings.SettingsRepository
 import com.drivedeck.launcher.volume.SpeedVolume
 import kotlinx.coroutines.CoroutineScope
@@ -116,11 +117,13 @@ class DriveService : Service() {
         }
         speedVolume = SpeedVolume(this)
         settings = SettingsRepository.get(this)
+        currentSort = settings.current.musicSort
         // Turning the feature off must restore the base volume right away,
         // and turning it on must start the heartbeat. Bluetooth music follows its switch.
         scope.launch {
             settings.settings.collect {
                 applyBluetoothSetting(it.bluetoothMusic)
+                applySortSetting(it.musicSort)
                 updateVolume()
                 ensureTicker()
             }
@@ -242,6 +245,9 @@ class DriveService : Service() {
             music.seekTo((music.positionMs() + deltaMs).coerceIn(0, dur - 1000))
         }
 
+        override fun positionMs(): Long =
+            if (audioSource == AudioSource.BLUETOOTH) btMusic.positionMs() else music.positionMs()
+
         override fun playTrack(id: Long) {
             if (audioSource != AudioSource.LOCAL) {
                 switchAudioSource(AudioSource.LOCAL, autoResumeBt = false)
@@ -320,10 +326,23 @@ class DriveService : Service() {
             }
             val tracks = withContext(Dispatchers.IO) {
                 scannedRoots = MusicLibrary.rootsSignature()
-                MusicLibrary.scan(applicationContext)
+                MusicLibrary.scan(applicationContext, currentSort)
             }
             mutableLibrary.value = LibraryState(LibraryState.Status.READY, tracks)
             music.setLibrary(tracks)
+        }
+    }
+
+    private var currentSort: MusicSort = MusicSort.DATE_MODIFIED
+
+    private fun applySortSetting(sort: MusicSort) {
+        if (sort == currentSort) return
+        currentSort = sort
+        val cur = mutableLibrary.value
+        if (cur.status == LibraryState.Status.READY && cur.tracks.isNotEmpty()) {
+            val sorted = MusicLibrary.sort(cur.tracks, sort)
+            mutableLibrary.value = cur.copy(tracks = sorted)
+            music.setLibrary(sorted)
         }
     }
 
