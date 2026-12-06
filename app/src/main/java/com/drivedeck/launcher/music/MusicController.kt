@@ -9,6 +9,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -50,6 +51,8 @@ class MusicController(
     val session = MediaSessionCompat(context, "DriveDeck")
 
     private var player: MediaPlayer? = null
+    // Keeps local MP3s on the primary PCM mixer instead of Spreadtrum's buggy COMPRESS_OFFLOAD output.
+    private var pcmRoutingEffect: LoudnessEnhancer? = null
     private var tracks: List<Track> = emptyList()
     private var order = IntArray(0)
     private var orderPos = -1
@@ -58,6 +61,7 @@ class MusicController(
         private set
     var isPlaying = false
         private set
+    val isActivePlayback: Boolean get() = isPlaying || playWhenReady
     var shuffle = prefs.getBoolean(K_SHUFFLE, false)
         private set
     var repeat = RepeatMode.values().getOrElse(prefs.getInt(K_REPEAT, 0)) { RepeatMode.OFF }
@@ -83,7 +87,7 @@ class MusicController(
                 hasFocus = true
                 if (ducked) {
                     ducked = false
-                    player?.setVolume(1f, 1f)
+                    applyPlayerVolume(player)
                 }
                 if (resumeOnFocusGain) {
                     resumeOnFocusGain = false
@@ -93,11 +97,11 @@ class MusicController(
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 // Navigation voice: keep playing, quieter.
                 ducked = true
-                player?.setVolume(DUCK_VOLUME, DUCK_VOLUME)
+                applyPlayerVolume(player)
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 // Phone call etc.: pause and come back afterwards.
-                if (isPlaying) {
+                if (isActivePlayback) {
                     resumeOnFocusGain = true
                     pauseInternal(abandonFocus = false)
                 }
@@ -105,6 +109,8 @@ class MusicController(
             AudioManager.AUDIOFOCUS_LOSS -> {
                 resumeOnFocusGain = false
                 hasFocus = false
+                ducked = false
+                applyPlayerVolume(player)
                 pauseInternal(abandonFocus = true)
             }
         }
@@ -366,7 +372,7 @@ class MusicController(
 
     private fun advance(auto: Boolean) {
         if (order.isEmpty()) return
-        if (auto && repeat == RepeatMode.ONE) {
+        if (auto && repeat == RepeatMode.ONE && prepared) {
             seekTo(0)
             startPlayback()
             return
@@ -403,9 +409,12 @@ class MusicController(
         val p = player ?: createPlayer().also { player = it }
         try {
             p.reset()
+            p.setAudioAttributes(MEDIA_AUDIO_ATTRIBUTES)
+            ensurePcmRoutingEffect(p.audioSessionId)
             p.setDataSource(context, track.uri)
             p.prepareAsync()
         } catch (e: Exception) {
+            releasePlayer()
             onPlaybackError()
             return
         }
@@ -416,38 +425,53 @@ class MusicController(
     }
 
     private fun createPlayer() = MediaPlayer().apply {
-        setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build(),
-        )
+        setAudioAttributes(MEDIA_AUDIO_ATTRIBUTES)
         setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
         setOnPreparedListener { mp ->
             prepared = true
             consecutiveErrors = 0
             if (pendingSeekMs > 0) mp.seekTo(pendingSeekMs.toInt())
             pendingSeekMs = 0
-            if (ducked) mp.setVolume(DUCK_VOLUME, DUCK_VOLUME)
-            if (playWhenReady) startPlayback() else notifyChanged()
+            applyPlayerVolume(mp)
+            if (playWhenReady) {
+                startPlayback()
+            } else {
+                setPcmRoutingEnabled(false)
+                notifyChanged()
+            }
             updateMetadata()
         }
         setOnCompletionListener { advance(auto = true) }
-        setOnErrorListener { _, _, _ ->
-            onPlaybackError()
+        setOnErrorListener { _, what, _ ->
+            onPlaybackError(serverDied = what == MediaPlayer.MEDIA_ERROR_SERVER_DIED)
             true
         }
     }
 
-    private fun onPlaybackError() {
+    private fun onPlaybackError(serverDied: Boolean = false) {
+        val resumeIndex = order.getOrNull(orderPos)
+        val resumePos = positionMs()
+        val shouldPlay = isActivePlayback
         prepared = false
         consecutiveErrors++
-        if (consecutiveErrors < MAX_ERRORS && tracks.size > 1) {
-            advance(auto = true) // skip unreadable files
-        } else {
-            isPlaying = false
-            playWhenReady = false
-            notifyChanged()
+        if (serverDied) releasePlayer()
+        when {
+            consecutiveErrors >= MAX_ERRORS -> {
+                isPlaying = false
+                playWhenReady = false
+                setPcmRoutingEnabled(false)
+                notifyChanged()
+            }
+            serverDied && resumeIndex != null -> {
+                load(resumeIndex, play = shouldPlay, seekMs = resumePos)
+            }
+            tracks.size > 1 -> advance(auto = true) // skip unreadable files
+            else -> {
+                isPlaying = false
+                playWhenReady = false
+                setPcmRoutingEnabled(false)
+                notifyChanged()
+            }
         }
     }
 
@@ -460,9 +484,21 @@ class MusicController(
         if (!hasFocus) {
             hasFocus = AudioManagerCompat.requestAudioFocus(audioManager, focusRequest) ==
                 AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            if (!hasFocus) return
+            if (!hasFocus) {
+                playWhenReady = false
+                notifyChanged()
+                return
+            }
+            ducked = false
         }
-        p.start()
+        ensurePcmRoutingEffect(p.audioSessionId)
+        applyPlayerVolume(p)
+        try {
+            p.start()
+        } catch (_: Exception) {
+            onPlaybackError(serverDied = true)
+            return
+        }
         isPlaying = true
         playWhenReady = false
         setWasPlaying(true)
@@ -475,12 +511,17 @@ class MusicController(
     private fun pauseInternal(abandonFocus: Boolean) {
         playWhenReady = false
         player?.let { if (prepared && it.isPlaying) it.pause() }
+        setPcmRoutingEnabled(false)
         val was = isPlaying
         isPlaying = false
         unregisterNoisy()
-        if (abandonFocus && hasFocus) {
-            AudioManagerCompat.abandonAudioFocusRequest(audioManager, focusRequest)
-            hasFocus = false
+        if (abandonFocus) {
+            ducked = false
+            applyPlayerVolume(player)
+            if (hasFocus) {
+                AudioManagerCompat.abandonAudioFocusRequest(audioManager, focusRequest)
+                hasFocus = false
+            }
         }
         if (was) saveProgress()
         updateSession()
@@ -488,9 +529,56 @@ class MusicController(
     }
 
     private fun releasePlayer() {
+        releasePcmRoutingEffect()
         player?.release()
         player = null
         prepared = false
+    }
+
+    private fun applyPlayerVolume(mp: MediaPlayer?) {
+        if (mp == null || !prepared) return
+        val v = if (ducked) DUCK_VOLUME else 1f
+        try {
+            mp.setVolume(v, v)
+        } catch (_: Exception) {
+            // Player may already be reset or released.
+        }
+    }
+
+    private fun ensurePcmRoutingEffect(sessionId: Int) {
+        if (sessionId <= 0) return
+        pcmRoutingEffect?.let { fx ->
+            val ok = try {
+                if (!fx.enabled) fx.enabled = true
+                true
+            } catch (_: Throwable) {
+                false
+            }
+            if (ok) return
+            releasePcmRoutingEffect()
+        }
+        pcmRoutingEffect = try {
+            LoudnessEnhancer(sessionId).apply {
+                setTargetGain(0)
+                enabled = true
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun setPcmRoutingEnabled(enabled: Boolean) {
+        val fx = pcmRoutingEffect ?: return
+        try {
+            if (fx.enabled != enabled) fx.enabled = enabled
+        } catch (_: Throwable) {
+            releasePcmRoutingEffect()
+        }
+    }
+
+    private fun releasePcmRoutingEffect() {
+        pcmRoutingEffect?.let { runCatching { it.release() } }
+        pcmRoutingEffect = null
     }
 
     private fun registerNoisy() {
@@ -568,6 +656,11 @@ class MusicController(
             if (Build.VERSION.SDK_INT >= 26) add(AudioDeviceInfo.TYPE_USB_HEADSET)
             if (Build.VERSION.SDK_INT >= 31) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
         }
+
+        private val MEDIA_AUDIO_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
 
         private const val DUCK_VOLUME = 0.25f
         private const val RESTART_THRESHOLD_MS = 3_000L

@@ -391,9 +391,8 @@ class BluetoothMusicController(
             durationMs = 0L
             basePositionMs = 0L
             val wasPlaying = isPlaying
-            isPlaying = false
-            setPlayingEstimated(phoneAudioActive() || !wasPlaying)
-            if (!wasPlaying && isPlaying) onPlaybackStarted()
+            setPlayingEstimated(phoneAudioActive())
+            notifyIfStarted(wasPlaying)
         }
         if (!isConnected) isConnected = true
         onChanged()
@@ -431,7 +430,7 @@ class BluetoothMusicController(
             if (playing != isPlaying) {
                 val was = isPlaying
                 setPlayingEstimated(playing)
-                if (!was && isPlaying) onPlaybackStarted()
+                notifyIfStarted(was)
                 onChanged()
             }
             activityHandler.postDelayed(this, 1_000L)
@@ -487,8 +486,12 @@ class BluetoothMusicController(
         val wasPlaying = isPlaying
         state?.let { applySysPlaybackState(it, fromTrackEvent = true) }
         if (!isConnected) isConnected = true
-        if (!wasPlaying && isPlaying) onPlaybackStarted()
+        notifyIfStarted(wasPlaying)
         onChanged()
+    }
+
+    private fun notifyIfStarted(wasPlaying: Boolean) {
+        if (!wasPlaying && isPlaying && !isLocalPlaying()) onPlaybackStarted()
     }
 
     // ------------------------------------------------------------------ BT connection state
@@ -504,7 +507,7 @@ class BluetoothMusicController(
                     val wasPlaying = isPlaying
                     // BluetoothA2dpSink.STATE_PLAYING = 10, STATE_NOT_PLAYING = 11
                     setPlayingEstimated(intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == 10)
-                    if (!wasPlaying && isPlaying) onPlaybackStarted()
+                    notifyIfStarted(wasPlaying)
                     onChanged()
                 }
                 return
@@ -707,7 +710,7 @@ class BluetoothMusicController(
                 val wasPlaying = isPlaying
                 applySysMetadata(chosen.metadata, chosen.queue, chosen.playbackState)
                 applySysPlaybackState(chosen.playbackState)
-                if (!wasPlaying && isPlaying) onPlaybackStarted()
+                notifyIfStarted(wasPlaying)
                 onChanged()
             }
             return
@@ -721,7 +724,7 @@ class BluetoothMusicController(
             applySysMetadata(chosen.metadata, chosen.queue, chosen.playbackState)
             applySysPlaybackState(chosen.playbackState)
             if (!isConnected && isBluetoothPackage(chosen.packageName)) isConnected = true
-            if (!wasPlaying && isPlaying) onPlaybackStarted()
+            notifyIfStarted(wasPlaying)
             onChanged()
         } else if (browserController == null) {
             clearTrackState()
@@ -789,7 +792,7 @@ class BluetoothMusicController(
                 val sys = activeSysController
                 applySysMetadata(sys?.metadata, sys?.queue, state)
             }
-            if (!wasPlaying && isPlaying) onPlaybackStarted()
+            notifyIfStarted(wasPlaying)
             onChanged()
         }
 
@@ -878,7 +881,7 @@ class BluetoothMusicController(
         val wasPlaying = isPlaying
         applyCompatPlaybackState(controller.playbackState)
         if (!isConnected) isConnected = true
-        if (!wasPlaying && isPlaying) onPlaybackStarted()
+        notifyIfStarted(wasPlaying)
         onChanged()
     }
 
@@ -913,7 +916,7 @@ class BluetoothMusicController(
                 val compat = browserController
                 applyCompatMetadata(compat?.metadata, compat?.queue, state)
             }
-            if (!wasPlaying && isPlaying) onPlaybackStarted()
+            notifyIfStarted(wasPlaying)
             onChanged()
         }
 

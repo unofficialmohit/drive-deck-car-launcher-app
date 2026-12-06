@@ -67,6 +67,8 @@ class MapStage(
     /** Cancelled with the screen, so a slow map-file open can't outlive it. */
     private val stageJob = SupervisorJob(parentScope.coroutineContext[Job])
     private val scope = CoroutineScope(parentScope.coroutineContext + stageJob)
+    private var loadJob: Job? = null
+    private var builtLight = Palette.current.isLight
 
     private var mapView: MapView? = null
     private var positionLayer: PositionLayer? = null
@@ -109,18 +111,25 @@ class MapStage(
 
         controls?.visibility = View.INVISIBLE
         onAccent(accent)
+        loadMap(v)
+        return v
+    }
+
+    private fun loadMap(root: View) {
+        loadJob?.cancel()
+        val light = Palette.current.isLight
+        builtLight = light
         // Listing and opening map files touches storage: never on the main thread.
-        scope.launch {
+        loadJob = scope.launch {
             val (store, anyFiles) = withContext(Dispatchers.IO) { openStore(app) }
             if (store == null) {
-                showEmpty(v, damaged = anyFiles)
+                showEmpty(root, damaged = anyFiles)
             } else {
-                buildMap(v, store)
+                buildMap(root, store, light)
                 controls?.visibility = View.VISIBLE
             }
             render(lastState)
         }
-        return v
     }
 
     /** Background thread. @return the data store (null if nothing opened) and whether any .map files exist. */
@@ -144,25 +153,28 @@ class MapStage(
         return store to true
     }
 
-    private fun buildMap(root: View, store: MultiMapDataStore) {
+    private fun buildMap(root: View, store: MultiMapDataStore, light: Boolean) {
         MapEngine.init(app)
         val ctx = root.context
+        val bg = if (light) MAP_BACKGROUND_LIGHT else MAP_BACKGROUND_DARK
+        val theme = if (light) THEME_LIGHT else THEME_DARK
 
         val mv = MapView(ctx)
         mv.isClickable = true
         mv.setBuiltInZoomControls(false)
         mv.mapScaleBar.isVisible = false
-        mv.model.displayModel.setBackgroundColor(MAP_BACKGROUND)
-        mv.setBackgroundColor(MAP_BACKGROUND)
+        mv.model.displayModel.setBackgroundColor(bg)
+        mv.setBackgroundColor(bg)
         mv.setZoomLevelMin(ZOOM_MIN)
         mv.setZoomLevelMax(ZOOM_MAX)
 
-        val layer = TileRendererLayer(createTileCache(mv), store, mv.model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
-        layer.setXmlRenderTheme(AssetsRenderTheme(ctx.assets, "", THEME))
+        val layer = TileRendererLayer(createTileCache(mv, light), store, mv.model.mapViewPosition, AndroidGraphicFactory.INSTANCE)
+        layer.setXmlRenderTheme(AssetsRenderTheme(ctx.assets, "", theme))
         mv.layerManager.layers.add(layer)
 
         val position = PositionLayer(ctx.resources.displayMetrics.density)
         position.setAccent(accent) // built after onAccent() ran (map opens asynchronously)
+        position.setLight(light)
         mv.layerManager.layers.add(position)
         positionLayer = position
 
@@ -191,14 +203,15 @@ class MapStage(
     }
 
     /** Tiny RAM cache (one screen + overdraw) in front of a ~50 MB persistent disk cache. */
-    private fun createTileCache(mv: MapView): TileCache {
+    private fun createTileCache(mv: MapView, light: Boolean): TileCache {
         val ctx = mv.context
         val tileSize = mv.model.displayModel.tileSize
         val memoryTiles = AndroidUtil.getMinimumCacheSize(ctx, tileSize, mv.model.frameBufferModel.overdrawFactor, 1f)
-        // PNG tiles of this dark theme average roughly 0.3 bytes per pixel.
+        // PNG tiles average roughly 0.3 bytes per pixel.
         val bytesPerTile = (tileSize.toLong() * tileSize * 3 / 10).coerceAtLeast(8_000L)
         val diskTiles = (DISK_CACHE_BYTES / bytesPerTile).toInt().coerceIn(200, 4_000)
-        val dir = File(ctx.cacheDir, "maptiles")
+        // Separate light and dark tile caches so cached PNG tiles never bleed across themes.
+        val dir = File(ctx.cacheDir, if (light) TILE_CACHE_LIGHT else TILE_CACHE_DARK)
         return TwoLevelTileCache(
             InMemoryTileCache(memoryTiles),
             FileSystemTileCache(diskTiles, dir, AndroidGraphicFactory.INSTANCE, true),
@@ -213,6 +226,7 @@ class MapStage(
     }
 
     override fun onVisible() {
+        onThemeChanged()
         renderFollow()
         if (!following) handler.post(ticker)
     }
@@ -226,23 +240,45 @@ class MapStage(
         emptyAction = null
         accentIcons = emptyList()
         stageJob.cancel()
+        loadJob = null
         handler.removeCallbacks(ticker)
         saveCamera()
-        mapView?.let {
-            it.destroyAll() // layers, tile caches, label store, open map files
-            com.drivedeck.launcher.LeakWatch.watch(it, "MapView destroyed")
-            AndroidGraphicFactory.clearResourceMemoryCache()
-            // Render threads may still hand a last tile back to the pool; drain shortly after.
-            handler.postDelayed({ MapEngine.releaseTileBitmaps() }, POOL_DRAIN_DELAY_MS)
-        }
-        mapView = null
-        positionLayer = null
+        destroyMapView(stageRoot)
         followLabel = null
         fullscreenButton = null
         stageRoot = null
         recenter = null
         controls = null
         shownFollowText = null
+    }
+
+    private fun destroyMapView(root: View?) {
+        mapView?.let { mv ->
+            root?.findViewById<FrameLayout>(R.id.map_container)?.removeView(mv)
+            mv.destroyAll() // layers, tile caches, label store, open map files
+            com.drivedeck.launcher.LeakWatch.watch(mv, "MapView destroyed")
+            AndroidGraphicFactory.clearResourceMemoryCache()
+            // Render threads may still hand a last tile back to the pool; drain shortly after.
+            handler.postDelayed({ MapEngine.releaseTileBitmaps() }, POOL_DRAIN_DELAY_MS)
+        }
+        mapView = null
+        positionLayer = null
+    }
+
+    /** Rebuilds the map when light/dark polarity changes while the stage is active. */
+    fun onThemeChanged() {
+        val root = stageRoot ?: return
+        val light = Palette.current.isLight
+        if (light == builtLight) return
+        if (mapView == null && loadJob?.isActive != true) {
+            builtLight = light
+            return
+        }
+        saveCamera()
+        destroyMapView(root)
+        shownFollowText = null
+        controls?.visibility = View.INVISIBLE
+        loadMap(root)
     }
 
     // ------------------------------------------------------------------ input from activity
@@ -361,8 +397,12 @@ class MapStage(
     }
 
     companion object {
-        private const val THEME = "render/drivedeck_dark.xml"
-        private const val MAP_BACKGROUND = 0xFF12161B.toInt()
+        private const val THEME_DARK = "render/drivedeck_dark.xml"
+        private const val THEME_LIGHT = "render/drivedeck_light.xml"
+        private const val TILE_CACHE_DARK = "maptiles"
+        private const val TILE_CACHE_LIGHT = "maptiles_light"
+        private const val MAP_BACKGROUND_DARK = 0xFF12161B.toInt()
+        private const val MAP_BACKGROUND_LIGHT = 0xFFF2F1EE.toInt()
         private const val ZOOM_MIN: Byte = 5
         private const val ZOOM_MAX: Byte = 20
         private const val LOCATE_ZOOM: Byte = 17 // street level

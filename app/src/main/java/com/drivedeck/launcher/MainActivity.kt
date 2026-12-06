@@ -440,6 +440,7 @@ class MainActivity : Activity() {
         palette = Palette.speedColors()
         accentTarget = 0
         updateAccentTarget()
+        (stageHost.currentStage as? MapStage)?.onThemeChanged()
     }
 
     /** Day/Night and Time-based themes re-check the clock once a minute while visible. */
