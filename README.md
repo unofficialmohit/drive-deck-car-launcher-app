@@ -7,6 +7,9 @@ A fast, landscape **car launcher** (home screen) for Android head units, built f
 - Local music player with USB / SD card support
 - Bluetooth music from your phone
 - Volume that rises as you drive faster
+- Speed limit warning (red flash, "Speed limit reached", soft chime)
+- Trip statistics: daily distance, driving time, average and top speed
+- 10 themes, including Light, Day/Night and a time-of-day sky theme
 - Favourite apps on Home
 
 No Google Play Services and no account. Nothing is tracked or uploaded.
@@ -145,17 +148,21 @@ DriveDeck lists music from the phone's media library, and also scans removable s
 
 ### Home
 - **Big clock and date** in the centre.
-- **Tiles:** Map, Music, Bluetooth (shows the phone name or the current song).
+- **Tiles:** Map, Music, Bluetooth (shows the phone name or the current song). Tile icons and the bottom-bar buttons follow the speed colour when **Speed colours** is on.
 - **Favourite apps:** up to 6. Choose them in **Settings → Display → Favourite apps on Home**.
 - **Speed panel** on the left, on every screen. It shows:
   - current speed
   - a colour that changes with speed
   - GPS status and accuracy
   - compass heading
+  - **today's distance and driving time** (icon + value)
   - animated lane lines
+- **Background pattern** (optional): faint icons and emoji outlines behind the screens, optionally drifting slowly. See **Settings → Display**.
 
 ### Speedometer
-- **Tap the speed gauge** (the big number) to open a **full-screen speedometer** with a clock that shows seconds.
+- **Tap the speed gauge** (the big number) to open a **full-screen speedometer** with a clock. Its sides show today's **Total distance**, **Driving time**, **Avg speed** and **Top speed**.
+- **Driving time** starts when the car first moves, then counts like a clock (stops at lights included). After more than 5 minutes standing still (parked) it pauses until you move again.
+- **Speed limit warning** (Settings → Display): above your limit a red light flashes behind the gauge and **"Speed limit reached"** appears. The speed colours are not changed. With **Beep** on, a soft two-note chime plays when you cross the limit and every 5 seconds while you stay over it. It clears 2 km/h below the limit.
 - **"--"** means no GPS fix yet. A **dimmed** number means GPS was lost recently (for example in a tunnel) and the last speed is being held for up to 10 seconds.
 - **It reads lower than my car's speedometer?** That's normal. Car speedometers are built to read 5–10% high, and GPS shows your true speed. Use **Settings → Display → Speedometer match** (see the [Settings reference](#settings-reference)).
 
@@ -166,11 +173,19 @@ DriveDeck lists music from the phone's media library, and also scans removable s
 
 ### Music
 - **Local / Bluetooth** switch at the top. **Local** plays files on the unit, USB or SD card. **Bluetooth** shows what your phone is playing.
-- **List button** (top right, Local mode only): shows or hides the song list. Tap a song to play it.
+- **List button** (top left, Local mode only): opens the song list **on top of the speed panel**, so the player keeps its full width. Tap a song to play it. Tap anywhere outside the list, or the list button again, to close it.
+- **Bluetooth mode** has no side panel. If something is wrong, one line appears under the controls: *No Bluetooth device connected*, or a tappable *Allow Bluetooth access* / *Allow notification access*.
 - Shuffle, repeat, a seek bar, and it **resumes where you left off**.
 - **Tap ⏮ / ⏭** to change song. On local music, **hold ⏭ / ⏮** to skip **forward / back 5 seconds**, then another 5 seconds about every half second while you keep holding. This works on the big buttons and the small ones in the bottom bar.
 - **Bottom bar:** mini player (song, ⏮ ⏯ ⏭) on every screen.
 - **Steering-wheel buttons:** DriveDeck responds to standard media keys. Whether your steering wheel sends them depends on the unit.
+
+### Trips
+Open **Settings → Trips**. Distance is measured from GPS (true speed, not the speedometer-matched value), only while moving and with a good fix.
+- **Month:** pick a year, then a month, then a day. Only dates with driving are shown.
+- **Year** and **All time** views.
+- Each view shows distance, driving time, average speed (distance ÷ time spent moving) and top speed, plus a bar chart; tap a bar for its value.
+- Data stays on the unit (`trips.tsv` in the app's storage) and is saved at least once a minute while driving.
 
 ### Time is always visible
 - Status card on Home and the music screens
@@ -181,16 +196,30 @@ DriveDeck lists music from the phone's media library, and also scans removable s
 
 ## Settings reference
 
-Settings is split into sections that open and close; all are closed when you first open Settings.
+Settings opens on a set of **tiles**: Theme, Display, Audio, Maps, Trips and About. Tap a tile to open that section; tap the back row at the top (or the Settings tab in the dock) to return to the tiles.
+
+**Theme**
+
+| Setting | What it does |
+|---|---|
+| Theme | Default (black), Day/Night, Light, Time based, Ocean, Rose, Crimson, Forest, Sunflower, Violet |
+| Pure black | True black surfaces for OLED screens. Shown for Default, Day/Night and Time based. |
+| Day starts / Day ends | The daytime window for Day/Night (light by day, dark at night) and Time based (sky colours: peach dawn, yellow-orange afternoon, light blue evening, deep blue dusk, then night) |
+
+With **Speed colours** on, the accent follows your speed in every theme; with it off, each theme uses its own accent.
 
 **Display**
 
 | Setting | What it does |
 |---|---|
 | Favourite apps on Home | Pick up to 6 apps for the Home screen |
-| Speed colours | The accent colour follows your speed: Jade → Glacier → Ember → Signal. Off keeps a single copper colour. |
-| Jade to Glacier / Glacier to Ember / Ember to Signal | The speeds where the colour changes (defaults 30 / 60 / 90 km/h) |
-| **Speedometer match** | Adds 0–15% to the GPS speed so it matches your car's speedometer. **How to set it:** drive at a steady speed, for example 80 on the car's speedometer. Note what DriveDeck shows, say 74. Then 80 ÷ 74 = 1.08, so set **+8%**. Most cars need +5% to +8%. This also affects speed-based volume. |
+| Speed colours | The accent colour follows your speed: Jade → Glacier → Ember → Signal (gauge, road, tiles, dock and buttons). Off uses the theme's accent and hides the colour bar and thresholds. |
+| Jade to Glacier / Glacier to Ember / Ember to Signal | The speeds where the colour changes (defaults 30 / 60 / 90 km/h). Shown only when Speed colours is on. |
+| **Speedometer match** | Adds 0–15% to the GPS speed so it matches your car's speedometer. **How to set it:** drive at a steady speed, for example 80 on the car's speedometer. Note what DriveDeck shows, say 74. Then 80 ÷ 74 = 1.08, so set **+8%**. Most cars need +5% to +8%. This also affects speed colours, speed-based volume and the speed limit warning (trip statistics always use true GPS speed). |
+| Background pattern | Faint icons and emoji outlines behind the screens (on by default) |
+| Pattern density | Light / Medium / Busy. Shown when Background pattern is on. |
+| Animate pattern | The pattern drifts slowly. Shown when Background pattern is on. Uses some CPU (about 15 frames per second); turn it off on slow units. |
+| Speed limit warning | Off by default. When on, also shows **Limit** (30–160 km/h, default 80) and **Beep** (soft chime). |
 | Speed unit | km/h or mph |
 | Clock | 12 h or 24 h |
 | Road animation | Moving lane lines under the speed. Turn it off on very slow units. |
@@ -205,6 +234,8 @@ Settings is split into sections that open and close; all are closed when you fir
 | Maximum boost | 1–6 steps (default 3). On Topway units each step = +3 on the unit's volume scale, so +3 steps = up to +9. |
 
 **Maps**: storage used, *Download on Wi-Fi only*, Manage offline maps.
+
+**Trips**: opens the trip statistics screen (see [Trips](#trips)).
 
 **About**: version and free memory.
 
