@@ -27,7 +27,8 @@ class PatternDrawable(context: Context, density: Int = 1) : Drawable() {
     private val tilePx: Float
     private val driftPxPerSec: Float
     private val shiftMatrix = android.graphics.Matrix()
-    private var offset = 0f
+    private var offsetX = 0f
+    private var offsetY = 0f
     private var lastFrameMs = 0L
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -36,13 +37,32 @@ class PatternDrawable(context: Context, density: Int = 1) : Drawable() {
             val dt = if (lastFrameMs == 0L) 0f else (now - lastFrameMs).coerceAtMost(200L) / 1000f
             lastFrameMs = now
             // Slide the repeating tile diagonally; wrap so the numbers never grow.
-            offset = (offset + driftPxPerSec * dt) % tilePx
-            shiftMatrix.setTranslate(offset, offset * 0.6f)
+            // Base drift, plus up to 6× faster with the car's speed (if enabled).
+            val boost = 1f + (carKmh / 25f).coerceIn(0f, 5f)
+            // Each axis wraps on its own at a whole tile, so the wrap is invisible
+            // (a shared offset made Y jump by 0.6 tile whenever X wrapped).
+            val step = driftPxPerSec * boost * dt
+            offsetX = (offsetX + step) % tilePx
+            offsetY = (offsetY + step * 0.6f) % tilePx
+            if (com.drivedeck.launcher.BuildConfig.DEBUG && now - lastLogMs >= 2_000L) {
+                lastLogMs = now
+                android.util.Log.d("DriveDeckPattern", "car=${carKmh.toInt()} km/h drift=${(driftPxPerSec * boost).toInt()} px/s (x${"%.1f".format(boost)}) fps=${1000 / frameMs}")
+            }
+            shiftMatrix.setTranslate(offsetX, offsetY)
             patternPaint.shader?.setLocalMatrix(shiftMatrix)
             invalidateSelf()
-            handler.postDelayed(this, FRAME_MS)
+            // Frame rate follows the drift speed: ~15 fps when slow, up to ~40 fps
+            // when fast, so each frame moves at most ~5 px (smooth, no jumps).
+            val pxPerSec = driftPxPerSec * boost
+            frameMs = (1000f * MAX_STEP_PX / pxPerSec).toLong().coerceIn(MIN_FRAME_MS, FRAME_MS)
+            handler.postDelayed(this, frameMs)
         }
     }
+
+    /** Car speed for "Animate with speed" (0 = base speed only). */
+    var carKmh = 0f
+    private var frameMs = FRAME_MS
+    private var lastLogMs = 0L
 
     /** Slow drift on/off. Only shifts the tile (no icon redraw), ~15 fps. */
     var animating = false
@@ -98,6 +118,8 @@ class PatternDrawable(context: Context, density: Int = 1) : Drawable() {
     }
 
     companion object {
+        private const val MIN_FRAME_MS = 25L // ~40 fps cap at high speed
+        private const val MAX_STEP_PX = 5f
         private const val FRAME_MS = 66L // ~15 fps: still smooth at this slow drift, a quarter of the work of 60
     }
 

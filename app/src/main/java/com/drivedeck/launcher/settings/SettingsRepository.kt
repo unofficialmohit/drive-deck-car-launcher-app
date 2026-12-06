@@ -29,6 +29,7 @@ data class Settings(
     /** 0 = light, 1 = medium, 2 = busy. */
     val bgDensity: Int = 1,
     val bgAnimate: Boolean = true,
+    val bgAnimateSpeed: Boolean = false,
     val speedLimitKmh: Int = 80,
     val speedLimitBeep: Boolean = true,
     // Maps
@@ -110,6 +111,7 @@ class SettingsRepository private constructor(context: Context) {
             bgPattern = prefs.getBoolean(K_BG_PATTERN, d.bgPattern),
             bgDensity = prefs.getInt(K_BG_DENSITY, d.bgDensity).coerceIn(0, 2),
             bgAnimate = prefs.getBoolean(K_BG_ANIMATE, d.bgAnimate),
+            bgAnimateSpeed = prefs.getBoolean(K_BG_ANIMATE_SPEED, d.bgAnimateSpeed),
             speedLimitKmh = prefs.getInt(K_LIMIT_KMH, d.speedLimitKmh),
             speedLimitBeep = prefs.getBoolean(K_LIMIT_BEEP, d.speedLimitBeep),
             mapsWifiOnly = prefs.getBoolean(K_MAPS_WIFI, d.mapsWifiOnly),
@@ -139,6 +141,7 @@ class SettingsRepository private constructor(context: Context) {
             .putBoolean(K_BG_PATTERN, s.bgPattern)
             .putInt(K_BG_DENSITY, s.bgDensity)
             .putBoolean(K_BG_ANIMATE, s.bgAnimate)
+            .putBoolean(K_BG_ANIMATE_SPEED, s.bgAnimateSpeed)
             .putInt(K_LIMIT_KMH, s.speedLimitKmh)
             .putBoolean(K_LIMIT_BEEP, s.speedLimitBeep)
             .putBoolean(K_MAPS_WIFI, s.mapsWifiOnly)
@@ -168,6 +171,7 @@ class SettingsRepository private constructor(context: Context) {
         private const val K_BG_PATTERN = "bg_pattern"
         private const val K_BG_DENSITY = "bg_density"
         private const val K_BG_ANIMATE = "bg_animate"
+        private const val K_BG_ANIMATE_SPEED = "bg_animate_speed"
         private const val K_LIMIT_KMH = "speed_limit_kmh"
         private const val K_LIMIT_BEEP = "speed_limit_beep"
         private const val K_MAPS_WIFI = "maps_wifi_only"

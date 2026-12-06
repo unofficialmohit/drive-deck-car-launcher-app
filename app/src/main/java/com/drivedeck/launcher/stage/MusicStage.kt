@@ -90,12 +90,12 @@ class MusicStage(
         val v = inflater.inflate(R.layout.stage_music, parent, false)
         val ctx = v.context
 
-        art = v.findViewById<ImageView>(R.id.music_art).apply {
-            clipToOutline = true
-            visibility = if (ctx.resources.getBoolean(R.bool.show_music_art)) View.VISIBLE else View.GONE
-        }
+        art = v.findViewById<ImageView>(R.id.music_art)
         title = v.findViewById(R.id.music_title)
         artist = v.findViewById(R.id.music_artist)
+        // Short screens (e.g. phones in landscape) can't fit the big cover above the
+        // controls: put a small cover beside the title instead.
+        if (!ctx.resources.getBoolean(R.bool.show_music_art)) compactArt(v)
         elapsed = v.findViewById(R.id.music_elapsed)
         total = v.findViewById(R.id.music_total)
         sourcePicker = v.findViewById<SegmentedView>(R.id.music_source).apply {
@@ -497,10 +497,7 @@ class MusicStage(
                 val late = controls()?.bluetoothArt()
                 if (late != null && late !== artBitmap) {
                     artBitmap = late
-                    view.setPadding(0, 0, 0, 0)
-                    view.imageTintList = null
-                    view.scaleType = ImageView.ScaleType.CENTER_CROP
-                    view.setImageBitmap(late)
+                    setCover(view, late)
                 }
             }
             return
@@ -514,10 +511,7 @@ class MusicStage(
             val bmp = controls()?.bluetoothArt()
             if (bmp != null) {
                 artBitmap = bmp
-                view.setPadding(0, 0, 0, 0)
-                view.imageTintList = null
-                view.scaleType = ImageView.ScaleType.CENTER_CROP
-                view.setImageBitmap(bmp)
+                setCover(view, bmp)
             }
             return
         }
@@ -528,16 +522,52 @@ class MusicStage(
             val target = art
             if (bmp != null && target != null && artTrackId == id && artSource == AudioSource.LOCAL) {
                 artBitmap = bmp // replaces the previous one: only one cover in memory
-                target.setPadding(0, 0, 0, 0)
-                target.imageTintList = null
-                target.scaleType = ImageView.ScaleType.CENTER_CROP
-                target.setImageBitmap(bmp)
+                setCover(target, bmp)
             }
         }
     }
 
+    private fun compactArt(root: View) {
+        val cover = art ?: return
+        val titleBlock = (root.findViewById<View>(R.id.music_title).parent as? ViewGroup) ?: return
+        val column = titleBlock.parent as? ViewGroup ?: return
+        val d = root.resources.displayMetrics.density
+        // Remove the cover first: it sits above the title in the same column, so
+        // the title's index is only right once the cover is gone.
+        (cover.parent as? ViewGroup)?.removeView(cover)
+        val index = column.indexOfChild(titleBlock)
+        column.removeView(titleBlock)
+        val row = android.widget.LinearLayout(root.context).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        row.addView(cover, android.widget.LinearLayout.LayoutParams((64 * d).toInt(), (64 * d).toInt()).apply {
+            marginEnd = (14 * d).toInt()
+        })
+        row.addView(titleBlock, android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        column.addView(row, index, android.widget.LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
+        for (id in intArrayOf(R.id.music_title, R.id.music_artist, R.id.music_bt_status)) {
+            root.findViewById<TextView>(id)?.gravity = android.view.Gravity.START
+        }
+    }
+
+    /**
+     * Cover in a squircle (smooth continuous-corner square), anti-aliased and
+     * centre-cropped. Same shape for every cover regardless of image resolution.
+     */
+    private fun setCover(view: ImageView, bmp: android.graphics.Bitmap) {
+        view.setPadding(0, 0, 0, 0)
+        view.imageTintList = null
+        view.scaleType = ImageView.ScaleType.FIT_XY
+        view.background = null // the cover is the shape: no grey tile peeking out at the corners
+        view.setImageDrawable(com.drivedeck.launcher.ui.SquircleDrawable(bmp))
+    }
+
     private fun showPlaceholder(view: ImageView) {
         artBitmap = null
+        com.drivedeck.launcher.ui.ThemeInflater.setBackground(view, R.drawable.bg_art)
         val pad = (view.layoutParams.width * 0.36f).toInt()
         view.setPadding(pad, pad, pad, pad)
         view.scaleType = ImageView.ScaleType.FIT_CENTER

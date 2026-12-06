@@ -178,6 +178,10 @@
                 android:id="@+id/set_bg_animate"
                 layout="@layout/view_setting_toggle" />
 
+            <include
+                android:id="@+id/set_bg_animate_speed"
+                layout="@layout/view_setting_toggle" />
+
             <!-- Speed limit warning: flash (and optionally beep) above a set speed -->
             <include
                 android:id="@+id/set_limit"

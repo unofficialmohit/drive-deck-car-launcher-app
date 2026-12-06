@@ -194,15 +194,26 @@ class SettingsStage(
 
         val densityRow = v.findViewById<View>(R.id.set_bg_density)
         val animateRow = v.findViewById<View>(R.id.set_bg_animate)
+        val animSpeedRow = v.findViewById<View>(R.id.set_bg_animate_speed)
+        fun refreshPatternRows() {
+            val c = repo.current
+            animSpeedRow.visibility = if (c.bgPattern && c.bgAnimate) View.VISIBLE else View.GONE
+        }
+        toggleRow(v, R.id.set_bg_animate_speed, R.string.set_bg_animate_speed, R.string.set_bg_animate_speed_sub, s.bgAnimateSpeed) { on ->
+            repo.update { it.copy(bgAnimateSpeed = on) }
+        }
         densityRow.visibility = if (s.bgPattern) View.VISIBLE else View.GONE
         animateRow.visibility = densityRow.visibility
+        refreshPatternRows()
         toggleRow(v, R.id.set_bg_animate, R.string.set_bg_animate, R.string.set_bg_animate_sub, s.bgAnimate) { on ->
             repo.update { it.copy(bgAnimate = on) }
+            refreshPatternRows()
         }
         toggleRow(v, R.id.set_bg_pattern, R.string.set_bg_pattern, R.string.set_bg_pattern_sub, s.bgPattern) { on ->
             repo.update { it.copy(bgPattern = on) }
             densityRow.visibility = if (on) View.VISIBLE else View.GONE
             animateRow.visibility = densityRow.visibility
+            refreshPatternRows()
         }
         segmentedRow(
             v, R.id.set_bg_density, R.string.set_bg_density,

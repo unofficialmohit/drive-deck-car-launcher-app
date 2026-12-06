@@ -605,6 +605,7 @@ class MainActivity : Activity() {
         roadStrip.setSpeed(state.speedKmh)
         updateAccentTarget()
         checkSpeedLimit(state.speedKmh)
+        pattern?.carKmh = if (settings.bgAnimateSpeed) state.speedKmh ?: 0f else 0f
         renderGps(state)
         renderHeading(state.bearing)
         renderMiniPlayer(state)

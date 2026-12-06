@@ -13,7 +13,7 @@
     <string name="heading_placeholder">— —</string>
 
     <string name="tile_map">Map</string>
-    <string name="tile_map_sub">Offline navigation view</string>
+    <string name="tile_map_sub">Navigation view</string>
     <string name="tile_music">Music</string>
     <string name="tile_music_sub">Local library</string>
     <string name="tile_bluetooth">Bluetooth</string>
@@ -282,4 +282,6 @@
     <string name="bg_density_busy">Busy</string>
     <string name="set_bg_animate">Animate pattern</string>
     <string name="set_bg_animate_sub">Icons drift slowly across the background.</string>
+    <string name="set_bg_animate_speed">Animate with speed</string>
+    <string name="set_bg_animate_speed_sub">Icons drift faster as the car goes faster.</string>
 </resources>
