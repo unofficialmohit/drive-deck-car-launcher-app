@@ -299,7 +299,7 @@ class MusicStage(
             if (listOpen) closeList()
             // Never a side panel in Bluetooth mode: problems show as one line under the controls.
             setSide(false)
-            btNotice?.visibility = if (problem) View.VISIBLE else View.GONE
+            btNotice?.visibility = if (problem) View.VISIBLE else View.INVISIBLE
             when {
                 !state.btHasPermission -> {
                     btNotice?.setText(R.string.music_bt_no_permission_tap)
@@ -320,8 +320,8 @@ class MusicStage(
                     }
                 }
             }
-            listToggle?.visibility = View.GONE
-            btStatus?.visibility = if (problem) View.GONE else View.VISIBLE
+            listToggle?.visibility = View.INVISIBLE
+            btStatus?.visibility = if (problem) View.INVISIBLE else View.VISIBLE
             btStatus?.text = if (!state.btDeviceName.isNullOrBlank()) {
                 ctx.getString(R.string.music_bt_status, state.btDeviceName)
             } else {
@@ -331,8 +331,10 @@ class MusicStage(
         }
 
         // Local: list hidden until the list button is pressed.
-        btStatus?.visibility = View.GONE
-        btNotice?.visibility = View.GONE
+        // INVISIBLE, not GONE: the Bluetooth lines keep their space so the
+        // controls stay put when switching source.
+        btStatus?.visibility = View.INVISIBLE
+        btNotice?.visibility = View.INVISIBLE
         listToggle?.visibility = View.VISIBLE
         listToggle?.contentDescription = ctx.getString(if (listOpen) R.string.music_hide_list else R.string.music_show_list)
         listToggle?.imageTintList = android.content.res.ColorStateList.valueOf(
@@ -436,6 +438,9 @@ class MusicStage(
     }
 
     private fun setSide(show: Boolean) {
+        // While floating over the speedometer the list manages its own visibility;
+        // hiding it here closed it on the next render (every speed change).
+        if (overlay != null && side?.parent === overlay) return
         val vis = if (show) View.VISIBLE else View.GONE
         if (side?.visibility != vis) {
             side?.visibility = vis
