@@ -26,6 +26,9 @@ class FullScreenOverlay(private val host: FrameLayout) {
         private set
     var gps: TextView? = null
         private set
+    /** Full-screen speedometer view (holds today's trip figures). */
+    var speedView: View? = null
+        private set
 
     init {
         host.setOnClickListener { close() }
@@ -43,6 +46,7 @@ class FullScreenOverlay(private val host: FrameLayout) {
             format24Hour = pattern
         }
         gps = v.findViewById(R.id.full_gps)
+        speedView = v
     }
 
     fun showClock(use24h: Boolean) {
@@ -66,6 +70,7 @@ class FullScreenOverlay(private val host: FrameLayout) {
         gauge = null
         heading = null
         gps = null
+        speedView = null
         host.animate().cancel()
         host.animate().alpha(0f).setDuration(Motion.SHORT).setInterpolator(Motion.easeOut)
             .withEndAction {

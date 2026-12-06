@@ -28,12 +28,12 @@ class PanelDrawable(context: Context) : Drawable() {
     private val edgeWidth = res.getDimension(R.dimen.accent_edge)
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.surface)
+        color = Palette.color(R.color.surface)
     }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = hairline
-        color = ContextCompat.getColor(context, R.color.hairline)
+        color = Palette.color(R.color.hairline)
     }
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -42,7 +42,7 @@ class PanelDrawable(context: Context) : Drawable() {
     private val gradientColors = IntArray(4)
     private val gradientStops = floatArrayOf(0f, 0.3f, 0.7f, 1f)
 
-    var accent: Int = ContextCompat.getColor(context, R.color.accent_copper)
+    var accent: Int = Palette.color(R.color.accent_copper)
         set(value) {
             if (field == value) return
             field = value
@@ -77,6 +77,9 @@ class PanelDrawable(context: Context) : Drawable() {
     }
 
     override fun draw(canvas: Canvas) {
+        // Theme colours can change at any time (time-based theme).
+        strokePaint.color = Palette.color(R.color.hairline)
+        fillPaint.color = Palette.color(R.color.surface)
         canvas.drawRoundRect(shape, radius, radius, fillPaint)
         canvas.drawRoundRect(shape, radius, radius, strokePaint)
         canvas.drawRoundRect(edge, edgeWidth, edgeWidth, edgePaint)

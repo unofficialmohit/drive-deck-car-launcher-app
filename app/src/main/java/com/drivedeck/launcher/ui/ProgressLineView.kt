@@ -18,12 +18,12 @@ class ProgressLineView @JvmOverloads constructor(
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 2f * density
         strokeCap = Paint.Cap.ROUND
-        color = ContextCompat.getColor(context, R.color.hairline)
+        color = Palette.color(R.color.hairline)
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 2f * density
         strokeCap = Paint.Cap.ROUND
-        color = ContextCompat.getColor(context, R.color.accent_copper)
+        color = Palette.color(R.color.accent_copper)
     }
 
     var fraction = 0f
@@ -46,6 +46,8 @@ class ProgressLineView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        // Theme colours can change at any time (time-based theme).
+        track.color = Palette.color(R.color.hairline)
         val y = height / 2f
         val r = density
         canvas.drawLine(r, y, width - r, y, track)

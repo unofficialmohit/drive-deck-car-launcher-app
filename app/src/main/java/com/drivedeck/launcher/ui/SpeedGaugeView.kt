@@ -38,15 +38,15 @@ class SpeedGaugeView @JvmOverloads constructor(
             if (width > 0) onSizeChanged(width, height, width, height)
             invalidate()
         }
-    private val colorPrimary = ContextCompat.getColor(context, R.color.text_primary)
-    private val colorMuted = ContextCompat.getColor(context, R.color.text_muted)
+    private val colorPrimary: Int get() = Palette.color(R.color.text_primary)
+    private val colorMuted: Int get() = Palette.color(R.color.text_muted)
 
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 2f * density
         strokeCap = Paint.Cap.ROUND
-        color = ContextCompat.getColor(context, R.color.hairline)
+        color = Palette.color(R.color.hairline)
     }
     private val valuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -70,7 +70,7 @@ class SpeedGaugeView @JvmOverloads constructor(
         textAlign = Paint.Align.CENTER
         textSize = resources.getDimension(R.dimen.text_label)
         letterSpacing = 0.12f
-        color = ContextCompat.getColor(context, R.color.text_secondary)
+        color = Palette.color(R.color.text_secondary)
     }
 
     private val arcRect = RectF()
@@ -108,7 +108,7 @@ class SpeedGaugeView @JvmOverloads constructor(
             invalidate()
         }
 
-    var accent: Int = ContextCompat.getColor(context, R.color.accent_copper)
+    var accent: Int = Palette.color(R.color.accent_copper)
         set(value) {
             if (field == value) return
             field = value
@@ -201,6 +201,9 @@ class SpeedGaugeView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        // Theme colours can change at any time (time-based theme).
+        trackPaint.color = Palette.color(R.color.hairline)
+        unitPaint.color = Palette.color(R.color.text_secondary)
         val animating = advance()
 
         canvas.drawCircle(cx, cy, radius * 1.15f, glowPaint)

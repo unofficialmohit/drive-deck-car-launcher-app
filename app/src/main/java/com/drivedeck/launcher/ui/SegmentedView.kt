@@ -27,10 +27,10 @@ class SegmentedView @JvmOverloads constructor(
     private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = density
-        color = ContextCompat.getColor(context, R.color.hairline)
+        color = Palette.color(R.color.hairline)
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.raised)
+        color = Palette.color(R.color.raised)
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Fonts.semiBold(context)
@@ -38,8 +38,8 @@ class SegmentedView @JvmOverloads constructor(
         letterSpacing = 0.12f
         textAlign = Paint.Align.CENTER
     }
-    private val colorOn = ContextCompat.getColor(context, R.color.text_primary)
-    private val colorOff = ContextCompat.getColor(context, R.color.text_muted)
+    private val colorOn: Int get() = Palette.color(R.color.text_primary)
+    private val colorOff: Int get() = Palette.color(R.color.text_muted)
 
     private val outer = RectF()
     private val pill = RectF()
@@ -120,6 +120,9 @@ class SegmentedView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        // Theme colours can change at any time (time-based theme).
+        outline.color = Palette.color(R.color.hairline)
+        fill.color = Palette.color(R.color.raised)
         val r = outer.height() / 2f
         canvas.drawRoundRect(outer, r, r, outline)
         val inset = 3f * density

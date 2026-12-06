@@ -1,5 +1,6 @@
 package com.drivedeck.launcher.stage
 
+import com.drivedeck.launcher.ui.Palette
 import android.content.Context
 import android.text.format.Formatter
 import android.view.KeyEvent
@@ -75,19 +76,15 @@ class OfflineMapsStage(
     private var confirmKey: String? = null
     private var confirmJob: Job? = null
 
-    private var colorPrimary = 0
-    private var colorJade = 0
-    private var colorSignal = 0
-    private var colorMuted = 0
+    private val colorPrimary: Int get() = Palette.color(R.color.text_primary)
+    private val colorJade: Int get() = Palette.color(R.color.speed_jade)
+    private val colorSignal: Int get() = Palette.color(R.color.speed_signal)
+    private val colorMuted: Int get() = Palette.color(R.color.text_muted)
 
     override fun createView(inflater: LayoutInflater, parent: ViewGroup): View {
         val v = inflater.inflate(R.layout.stage_offline_maps, parent, false)
         val ctx = v.context
         root = v
-        colorPrimary = ContextCompat.getColor(ctx, R.color.text_primary)
-        colorJade = ContextCompat.getColor(ctx, R.color.speed_jade)
-        colorSignal = ContextCompat.getColor(ctx, R.color.speed_signal)
-        colorMuted = ContextCompat.getColor(ctx, R.color.text_muted)
 
         header(v, R.id.header_installed, R.string.maps_on_unit)
         header(v, R.id.header_own, R.string.maps_own)

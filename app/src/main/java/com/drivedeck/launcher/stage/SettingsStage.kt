@@ -1,5 +1,7 @@
 package com.drivedeck.launcher.stage
 
+import com.drivedeck.launcher.ui.ThemeInflater
+import com.drivedeck.launcher.ui.Palette
 import android.app.ActivityManager
 import android.content.Context
 import android.content.res.ColorStateList
@@ -19,6 +21,10 @@ import com.drivedeck.launcher.ui.SegmentedView
 import com.drivedeck.launcher.ui.SliderView
 import com.drivedeck.launcher.ui.SpeedColorBarView
 import com.drivedeck.launcher.ui.ToggleView
+import com.drivedeck.launcher.ui.AppTheme
+import com.drivedeck.launcher.ui.Themes
+import com.drivedeck.launcher.ui.SwatchDrawable
+import com.drivedeck.launcher.ui.Fonts
 import com.drivedeck.launcher.maps.MapFiles
 import com.drivedeck.launcher.volume.SpeedVolumeLogic
 import kotlinx.coroutines.CoroutineScope
@@ -37,10 +43,11 @@ class SettingsStage(
     private val openOfflineMaps: () -> Unit,
     private val accent: () -> Int,
     private val openFavourites: () -> Unit,
+    private val openTrips: () -> Unit = {},
 ) : Stage(StageId.SETTINGS) {
     private companion object {
-        /** Sections expanded; all start closed. */
-        val openSections = mutableSetOf<Int>()
+        /** Header id of the section page that's open, 0 = the tile overview. Survives stage switches. */
+        var openSection = 0
     }
 
 
@@ -61,7 +68,6 @@ class SettingsStage(
         val ctx = v.context
         val s = repo.current
 
-        header(v, R.id.header_display, R.id.body_display, R.string.set_display)
 
         // --- Favourite apps on Home (opens the picker)
         valueRow(
@@ -69,12 +75,32 @@ class SettingsStage(
             ctx.getString(R.string.set_favourites_value, s.favouriteApps.size, Settings.MAX_FAVOURITES),
         )
         v.findViewById<View>(R.id.set_favourites).apply {
-            setBackgroundResource(R.drawable.bg_row)
+            ThemeInflater.setBackground(this, R.drawable.bg_row)
             setOnClickListener { openFavourites() }
         }
-        header(v, R.id.header_audio, R.id.body_audio, R.string.set_audio)
-        header(v, R.id.header_maps, R.id.body_maps, R.string.set_maps)
-        header(v, R.id.header_about, R.id.body_about, R.string.set_about)
+        sections.clear()
+        section(v, R.id.tile_set_theme, R.drawable.ic_palette, R.id.header_theme, R.id.body_theme, R.string.set_theme, R.string.set_theme_sub)
+        section(v, R.id.tile_set_display, R.drawable.ic_fullscreen, R.id.header_display, R.id.body_display, R.string.set_display, R.string.set_display_sub)
+        section(v, R.id.tile_set_audio, R.drawable.ic_music, R.id.header_audio, R.id.body_audio, R.string.set_audio, R.string.set_audio_sub)
+        section(v, R.id.tile_set_maps, R.drawable.ic_map, R.id.header_maps, R.id.body_maps, R.string.set_maps, R.string.set_maps_sub)
+        section(v, R.id.tile_set_about, R.drawable.ic_info, R.id.header_about, R.id.body_about, R.string.set_about, R.string.set_about_sub)
+        showSection(openSection)
+
+        // Trips: opens the trip statistics screen; subtitle shows today's distance.
+        v.findViewById<View>(R.id.tile_set_trips).apply {
+            findViewById<android.widget.ImageView>(R.id.tile_icon).setImageResource(R.drawable.ic_trips)
+            findViewById<TextView>(R.id.tile_title).setText(R.string.tile_trips)
+            val today = com.drivedeck.launcher.drive.TripStore.today()
+            findViewById<TextView>(R.id.tile_sub).text = if (today == null || today.meters < 50) {
+                ctx.getString(R.string.tile_trips_none)
+            } else {
+                val mph = s.useMph
+                val d = today.meters / 1000.0 * if (mph) 0.621371 else 1.0
+                ctx.getString(R.string.tile_trips_today, String.format(java.util.Locale.getDefault(), "%.1f %s", d, if (mph) "mi" else "km"))
+            }
+            setOnClickListener { openTrips() }
+        }
+        bindThemes(v, inflater)
 
         // --- Speed colours
         val colorsToggle = toggleRow(v, R.id.set_speed_colors, R.string.set_speed_colors, R.string.set_speed_colors_sub, s.speedColors) { on ->
@@ -85,10 +111,10 @@ class SettingsStage(
         // --- Thresholds
         thresholdBlock = v.findViewById(R.id.threshold_block)
         colorBar = v.findViewById(R.id.color_bar)
-        val jade = ContextCompat.getColor(ctx, R.color.speed_jade)
-        val glacier = ContextCompat.getColor(ctx, R.color.speed_glacier)
-        val ember = ContextCompat.getColor(ctx, R.color.speed_ember)
-        val signal = ContextCompat.getColor(ctx, R.color.speed_signal)
+        val jade = Palette.color(R.color.speed_jade)
+        val glacier = Palette.color(R.color.speed_glacier)
+        val ember = Palette.color(R.color.speed_ember)
+        val signal = Palette.color(R.color.speed_signal)
         val rows = intArrayOf(R.id.set_t1, R.id.set_t2, R.id.set_t3)
         val titles = intArrayOf(R.string.set_t1, R.string.set_t2, R.string.set_t3)
         val swatches = arrayOf(jade to glacier, glacier to ember, ember to signal)
@@ -190,11 +216,11 @@ class SettingsStage(
         }
         valueRow(v, R.id.set_maps_manage, R.string.set_maps_manage, "›")
         v.findViewById<View>(R.id.set_maps_manage).apply {
-            setBackgroundResource(R.drawable.bg_row)
+            ThemeInflater.setBackground(this, R.drawable.bg_row)
             setOnClickListener { openOfflineMaps() }
         }
 
-        toggles = arrayOf(colorsToggle, roadToggle, btToggle, volumeToggle, wifiToggle)
+        toggles = arrayOf(colorsToggle, roadToggle, btToggle, volumeToggle, wifiToggle) + toggles
         refreshAudio()
 
         // --- About
@@ -238,12 +264,102 @@ class SettingsStage(
         sliders = emptyArray()
         sliderValues = emptyArray()
         toggles = emptyArray()
+        themeChecks.clear()
+        pureBlackRow = null
+        dayRows = emptyList()
     }
 
     /** Toggles and the boost slider follow the live accent, like everything else. */
     fun onAccent(color: Int) {
         for (t in toggles) t.accent = color
+        themeChecks.forEach { it.imageTintList = ColorStateList.valueOf(color) }
         boostSlider?.activeColor = color
+    }
+
+    // ------------------------------------------------------------------ theme
+
+    private val themeChecks = ArrayList<android.widget.ImageView>()
+    private var pureBlackRow: View? = null
+    private var dayRows: List<View> = emptyList()
+
+    private fun bindThemes(v: View, inflater: LayoutInflater) {
+        val ctx = v.context
+        val list = v.findViewById<ViewGroup>(R.id.theme_list)
+        themeChecks.clear()
+        val names = intArrayOf(
+            R.string.theme_default, R.string.theme_day_night, R.string.theme_light, R.string.theme_time_based,
+            R.string.theme_ocean, R.string.theme_rose, R.string.theme_crimson, R.string.theme_forest,
+            R.string.theme_sunflower, R.string.theme_violet,
+        )
+        for (t in AppTheme.values()) {
+            val row = inflater.inflate(R.layout.view_theme_row, list, false)
+            Fonts.applyTo(row)
+            val (a, b) = Themes.swatch(t)
+            row.findViewById<View>(R.id.theme_swatch).background = SwatchDrawable(a, b, ctx.resources.displayMetrics.density)
+            row.findViewById<TextView>(R.id.theme_name).setText(names[t.ordinal])
+            row.findViewById<TextView>(R.id.theme_hint).apply {
+                val hint = when (t) {
+                    AppTheme.DAY_NIGHT -> R.string.theme_day_night_hint
+                    AppTheme.TIME_BASED -> R.string.theme_time_based_hint
+                    else -> 0
+                }
+                if (hint != 0) {
+                    setText(hint)
+                    visibility = View.VISIBLE
+                }
+            }
+            val check = row.findViewById<android.widget.ImageView>(R.id.theme_check)
+            check.imageTintList = ColorStateList.valueOf(accent())
+            themeChecks += check
+            row.setOnClickListener {
+                repo.update { it.copy(theme = t.ordinal) }
+                refreshTheme()
+            }
+            list.addView(row)
+        }
+        toggles += toggleRow(v, R.id.set_pure_black, R.string.set_pure_black, R.string.set_pure_black_sub, repo.current.pureBlack) { on ->
+            repo.update { it.copy(pureBlack = on) }
+        }
+        pureBlackRow = v.findViewById(R.id.set_pure_black)
+        val start = v.findViewById<View>(R.id.set_day_start)
+        val end = v.findViewById<View>(R.id.set_day_end)
+        dayRows = listOf(start, end)
+        for ((row, isStart) in listOf(start to true, end to false)) {
+            ThemeInflater.setBackground(row, R.drawable.bg_row)
+            row.setOnClickListener { pickTime(isStart) }
+        }
+        refreshTheme()
+    }
+
+    private fun refreshTheme() {
+        val v = root ?: return
+        val s = repo.current
+        val theme = AppTheme.values().getOrElse(s.theme) { AppTheme.DEFAULT }
+        themeChecks.forEachIndexed { i, c -> c.visibility = if (i == theme.ordinal) View.VISIBLE else View.INVISIBLE }
+        // Pure black only where a black theme can appear; day window only where it's used.
+        pureBlackRow?.visibility = if (theme.supportsPureBlack) View.VISIBLE else View.GONE
+        dayRows.forEach { it.visibility = if (theme.usesDayTime) View.VISIBLE else View.GONE }
+        valueRow(v, R.id.set_day_start, R.string.set_day_start, timeText(v.context, s.dayStartMin))
+        valueRow(v, R.id.set_day_end, R.string.set_day_end, timeText(v.context, s.dayEndMin))
+    }
+
+    private fun pickTime(isStart: Boolean) {
+        val ctx = root?.context ?: return
+        val s = repo.current
+        val min = if (isStart) s.dayStartMin else s.dayEndMin
+        android.app.TimePickerDialog(ctx, { _, h, m ->
+            repo.update { if (isStart) it.copy(dayStartMin = h * 60 + m) else it.copy(dayEndMin = h * 60 + m) }
+            refreshTheme()
+        }, min / 60, min % 60, s.use24h).show()
+    }
+
+    private fun timeText(ctx: Context, min: Int): String {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, min / 60)
+            set(java.util.Calendar.MINUTE, min % 60)
+        }
+        val pattern = if (repo.current.use24h) "HH:mm" else "h:mm a"
+        return java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(cal.time) + "  ›"
     }
 
     private fun refreshAudio() {
@@ -291,23 +407,46 @@ class SettingsStage(
 
     // ------------------------------------------------------------------ rows
 
-    /** Accordion section: tapping the header shows/hides [bodyId]. State survives stage switches. */
-    private fun header(root: View, id: Int, bodyId: Int, title: Int) {
-        val h = root.findViewById<View>(id)
-        val body = root.findViewById<View>(bodyId)
-        val chevron = h.findViewById<View>(R.id.header_chevron)
+    private val sections = mutableListOf<Pair<Int, Int>>() // header id → body id
+
+    /**
+     * One settings section: a tile on the overview that opens a page with only
+     * that section, topped by a back row (the old header, chevron pointing left).
+     */
+    private fun section(root: View, tileId: Int, icon: Int, headerId: Int, bodyId: Int, title: Int, sub: Int) {
+        sections += headerId to bodyId
+        root.findViewById<View>(tileId).apply {
+            findViewById<android.widget.ImageView>(R.id.tile_icon).setImageResource(icon)
+            findViewById<TextView>(R.id.tile_title).setText(title)
+            findViewById<TextView>(R.id.tile_sub).setText(sub)
+            setOnClickListener { showSection(headerId) }
+        }
+        val h = root.findViewById<View>(headerId)
         h.findViewById<TextView>(R.id.header_title).setText(title)
-        fun show(open: Boolean, animate: Boolean) {
-            body.visibility = if (open) View.VISIBLE else View.GONE
-            val r = if (open) 180f else 0f
-            if (animate) chevron.animate().rotation(r).setDuration(150).start() else chevron.rotation = r
+        h.contentDescription = h.context.getString(R.string.set_back)
+        val chevron = h.findViewById<View>(R.id.header_chevron)
+        (chevron.parent as ViewGroup).apply { removeView(chevron); addView(chevron, 0) }
+        chevron.rotation = 90f // points left: "back"
+        h.setOnClickListener { showSection(0) }
+    }
+
+    private fun showSection(headerId: Int) {
+        val v = root ?: return
+        openSection = headerId
+        v.findViewById<View>(R.id.settings_tiles).visibility = if (headerId == 0) View.VISIBLE else View.GONE
+        for ((h, b) in sections) {
+            val vis = if (h == headerId) View.VISIBLE else View.GONE
+            v.findViewById<View>(h).visibility = vis
+            v.findViewById<View>(b).visibility = vis
         }
-        show(id in openSections, animate = false)
-        h.setOnClickListener {
-            val open = id !in openSections
-            if (open) openSections.add(id) else openSections.remove(id)
-            show(open, animate = true)
-        }
+        (v as? android.widget.ScrollView)?.scrollTo(0, 0)
+    }
+
+    /** Back: from a section page to the overview. @return true if handled. */
+    fun back(): Boolean {
+        if (openSection == 0 || root == null) return false
+        showSection(0)
+        return true
     }
 
     private fun toggleRow(root: View, id: Int, title: Int, sub: Int, checked: Boolean, onChange: (Boolean) -> Unit): ToggleView {

@@ -22,10 +22,10 @@ class ToggleView @JvmOverloads constructor(
     private val trackH = 30f * density
     private val knobR = 11f * density
 
-    private val colorOffTrack = ContextCompat.getColor(context, R.color.raised)
-    private val colorHairline = ContextCompat.getColor(context, R.color.hairline)
-    private val colorOffKnob = ContextCompat.getColor(context, R.color.text_secondary)
-    private val colorOnKnob = ContextCompat.getColor(context, R.color.background)
+    private val colorOffTrack: Int get() = Palette.color(R.color.raised)
+    private val colorHairline: Int get() = Palette.color(R.color.hairline)
+    private val colorOffKnob: Int get() = Palette.color(R.color.text_secondary)
+    private val colorOnKnob: Int get() = Palette.color(R.color.background)
 
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -38,7 +38,7 @@ class ToggleView @JvmOverloads constructor(
     private var progress = 0f
     private var animator: ValueAnimator? = null
 
-    var accent: Int = ContextCompat.getColor(context, R.color.accent_copper)
+    var accent: Int = Palette.color(R.color.accent_copper)
         set(value) {
             field = value
             invalidate()

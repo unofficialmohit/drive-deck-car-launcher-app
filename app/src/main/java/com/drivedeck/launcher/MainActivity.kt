@@ -1,5 +1,9 @@
 package com.drivedeck.launcher
 
+import com.drivedeck.launcher.ui.Palette
+import com.drivedeck.launcher.ui.AppTheme
+import com.drivedeck.launcher.ui.Themes
+import com.drivedeck.launcher.ui.ThemeInflater
 import com.drivedeck.launcher.ui.HoldSeek
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
@@ -38,6 +42,7 @@ import com.drivedeck.launcher.apps.IconCache
 import com.drivedeck.launcher.map.MapEngine
 import com.drivedeck.launcher.stage.AppsStage
 import com.drivedeck.launcher.stage.FavouritesStage
+import com.drivedeck.launcher.stage.TripsStage
 import com.drivedeck.launcher.stage.HomeStage
 import com.drivedeck.launcher.stage.MapStage
 import com.drivedeck.launcher.stage.MusicStage
@@ -140,6 +145,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Theme first, so every view is inflated straight into the right colours.
+        ThemeInflater.install(layoutInflater)
+        computePalette(SettingsRepository.get(this).current)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Palette.current.background))
         setContentView(R.layout.activity_main)
         Fonts.applyTo(findViewById(R.id.content))
 
@@ -154,6 +163,8 @@ class MainActivity : Activity() {
         gpsDot = findViewById(R.id.gps_dot)
         gpsLabel = findViewById(R.id.gps_label)
         headingLabel = findViewById(R.id.heading)
+        tripDistance = findViewById(R.id.trip_distance)
+        tripTime = findViewById(R.id.trip_time)
         panelClock = findViewById(R.id.panel_clock)
         findViewById<View>(R.id.gps_row).setOnClickListener { onGpsRowTapped() }
 
@@ -184,12 +195,12 @@ class MainActivity : Activity() {
 
         stageHost = StageHost(findViewById<FrameLayout>(R.id.stage_host), ::createStage)
 
-        copper = ContextCompat.getColor(this, R.color.accent_copper)
+        copper = Palette.color(R.color.accent_copper)
         palette = intArrayOf(
-            ContextCompat.getColor(this, R.color.speed_jade),
-            ContextCompat.getColor(this, R.color.speed_glacier),
-            ContextCompat.getColor(this, R.color.speed_ember),
-            ContextCompat.getColor(this, R.color.speed_signal),
+            Palette.color(R.color.speed_jade),
+            Palette.color(R.color.speed_glacier),
+            Palette.color(R.color.speed_ember),
+            Palette.color(R.color.speed_signal),
         )
         accentNow = copper
         accentTarget = copper
@@ -198,6 +209,8 @@ class MainActivity : Activity() {
         settingsRepo = SettingsRepository.get(this)
         applySettings(settingsRepo.current)
         scope.launch { settingsRepo.settings.collect { applySettings(it) } }
+        com.drivedeck.launcher.drive.TripStore.init(this)
+        scope.launch { com.drivedeck.launcher.drive.TripStore.revision.collect { renderTrip() } }
 
         val restored = savedInstanceState?.getString(KEY_STAGE)
             ?.let { name -> StageId.values().firstOrNull { it.name == name } }
@@ -220,6 +233,7 @@ class MainActivity : Activity() {
             favourites = settings.favouriteApps,
             openApp = { com.drivedeck.launcher.apps.AppLauncher.open(this, it) },
             lastState = lastState,
+            useMph = settings.useMph,
         )
         StageId.MAP -> MapStage(
             application, scope, { navigate(StageId.OFFLINE_MAPS, animate = true) }, accentNow, lastState,
@@ -232,7 +246,9 @@ class MainActivity : Activity() {
         StageId.SETTINGS -> SettingsStage(
             settingsRepo, scope, { navigate(StageId.OFFLINE_MAPS, animate = true) }, { accentNow },
             openFavourites = { navigate(StageId.FAVOURITES, animate = true) },
+            openTrips = { navigate(StageId.TRIPS, animate = true) },
         )
+        StageId.TRIPS -> TripsStage(scope, settings.useMph, accentNow)
         StageId.FAVOURITES -> FavouritesStage(scope, settingsRepo, accentNow)
         StageId.OFFLINE_MAPS -> OfflineMapsStage(scope, settingsRepo, ::pickMapFile, accentNow)
     }
@@ -247,6 +263,43 @@ class MainActivity : Activity() {
             maxValue = if (settings.useMph) 120f else 180f
         }
         renderFullSpeed(lastState)
+        renderTrip()
+    }
+
+    private var tripDistance: TextView? = null
+    private var tripTime: TextView? = null
+    private var shownTripKey: String? = null
+
+    /** Today's trip under the gauge (icon + value) and, labelled, on the full-screen speedometer. */
+    private fun renderTrip(force: Boolean = false) {
+        val today = com.drivedeck.launcher.drive.TripStore.today()
+        val mph = settings.useMph
+        val meters = today?.meters ?: 0.0
+        val dist = com.drivedeck.launcher.drive.TripFormat.distance(meters, mph)
+        val time = com.drivedeck.launcher.drive.TripFormat.duration(today?.drivingMs ?: 0L)
+        val avg = com.drivedeck.launcher.drive.TripFormat.speed(
+            com.drivedeck.launcher.drive.TripSummary.of(listOfNotNull(today)).avgKmh, mph,
+        )
+        val top = com.drivedeck.launcher.drive.TripFormat.speed(today?.maxKmh ?: 0f, mph)
+        val full = fullScreen.speedView
+        val key = "$dist|$time|$avg|$top|${full != null}"
+        if (!force && key == shownTripKey) return
+        shownTripKey = key
+        tripDistance?.text = dist
+        tripDistance?.contentDescription = getString(R.string.trip_distance_desc, dist)
+        tripTime?.text = time
+        tripTime?.contentDescription = getString(R.string.trip_time_desc, time)
+        if (full != null) {
+            fun stat(id: Int, icon: Int, label: Int, value: String) = full.findViewById<View>(id).apply {
+                findViewById<android.widget.ImageView>(R.id.stat_icon).setImageResource(icon)
+                findViewById<TextView>(R.id.stat_label).setText(label)
+                findViewById<TextView>(R.id.stat_value).text = value
+            }
+            stat(R.id.full_stat_distance, R.drawable.ic_trips, R.string.trip_total_distance, dist)
+            stat(R.id.full_stat_time, R.drawable.ic_timer, R.string.trip_driving_time, time)
+            stat(R.id.full_stat_avg, R.drawable.ic_gauge, R.string.trip_avg_speed, avg)
+            stat(R.id.full_stat_top, R.drawable.ic_peak, R.string.trip_top_speed, top)
+        }
     }
 
     /** Mirrors the drive panel onto the full-screen gauge (same values, bigger). */
@@ -299,6 +352,7 @@ class MainActivity : Activity() {
         val old = settings
         settings = s
         speedGauge.unitLabel = getString(if (s.useMph) R.string.unit_mph else R.string.unit_kmh)
+        if (old.useMph != s.useMph) renderTrip()
         speedGauge.maxValue = if (s.useMph) 120f else 180f
         if (old.useMph != s.useMph) speedGauge.setSpeed(lastSpeedKmh?.let { Units.display(it, s.useMph) })
         roadStrip.roadEnabled = s.roadAnimation
@@ -306,10 +360,53 @@ class MainActivity : Activity() {
             it.unitLabel = speedGauge.unitLabel
             it.maxValue = speedGauge.maxValue
         }
+        applyTheme()
         val clockPattern = if (s.use24h) "HH:mm" else "h:mm a"
         panelClock.format12Hour = clockPattern
         panelClock.format24Hour = clockPattern
         updateAccentTarget()
+    }
+
+    // ------------------------------------------------------------------ theme
+
+    private var themeTicker: kotlinx.coroutines.Job? = null
+
+    /** @return true if the palette changed. */
+    private fun computePalette(s: Settings): Boolean {
+        val theme = AppTheme.values().getOrElse(s.theme) { AppTheme.DEFAULT }
+        val cal = java.util.Calendar.getInstance()
+        val now = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        return Palette.set(Themes.palette(theme, s.pureBlack, s.dayStartMin, s.dayEndMin, now))
+    }
+
+    /** Recolours everything in place (no activity restart) when the palette changed. */
+    private fun applyTheme() {
+        ensureThemeTicker()
+        if (!computePalette(settings)) return
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Palette.current.background))
+        ThemeInflater.recolor(window.decorView)
+        copper = Palette.current.accent
+        palette = Palette.speedColors()
+        accentTarget = 0
+        updateAccentTarget()
+    }
+
+    /** Day/Night and Time-based themes re-check the clock once a minute while visible. */
+    private fun ensureThemeTicker() {
+        val timed = AppTheme.values().getOrElse(settings.theme) { AppTheme.DEFAULT }.usesDayTime
+        if (!timed || !isResumedNow) {
+            themeTicker?.cancel()
+            themeTicker = null
+            return
+        }
+        if (themeTicker?.isActive == true) return
+        themeTicker = scope.launch {
+            while (true) {
+                // Wake at the start of the next minute, then re-check.
+                kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L + 50L)
+                applyTheme()
+            }
+        }
     }
 
     // ------------------------------------------------------------------ accent
@@ -358,6 +455,7 @@ class MainActivity : Activity() {
             is OfflineMapsStage -> stage.onAccent(color)
             is MapStage -> stage.onAccent(color)
             is FavouritesStage -> stage.onAccent(color)
+            is TripsStage -> stage.onAccent(color)
             else -> Unit
         }
     }
@@ -435,7 +533,7 @@ class MainActivity : Activity() {
             miniPlay.setImageResource(playIcon)
             restartMarquee()
             miniTitle.setTextColor(
-                ContextCompat.getColor(this, if (hasTrack) R.color.text_secondary else R.color.text_muted),
+                Palette.color(if (hasTrack) R.color.text_secondary else R.color.text_muted),
             )
         }
     }
@@ -587,7 +685,8 @@ class MainActivity : Activity() {
         }
         when (stageHost.currentId) {
             StageId.HOME, null -> Unit // already home: stay
-            StageId.OFFLINE_MAPS, StageId.FAVOURITES -> navigate(StageId.SETTINGS, animate = true)
+            StageId.SETTINGS -> if ((stageHost.currentStage as? SettingsStage)?.back() != true) navigate(StageId.HOME, animate = true)
+            StageId.OFFLINE_MAPS, StageId.FAVOURITES, StageId.TRIPS -> navigate(StageId.SETTINGS, animate = true)
             else -> navigate(StageId.HOME, animate = true)
         }
     }
@@ -624,6 +723,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         isResumedNow = true
+        if (::settingsRepo.isInitialized) applyTheme()
         restartMarquee()
         stageHost.onResume()
         enterImmersive()
@@ -631,6 +731,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         isResumedNow = false
+        themeTicker?.cancel()
+        themeTicker = null
         miniTitle.isSelected = false
         stageHost.onPause()
         super.onPause()

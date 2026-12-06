@@ -30,6 +30,12 @@ data class Settings(
     val bluetoothMusic: Boolean = true,
     // Home: up to 6 favourite apps ("package/activity"), in display order.
     val favouriteApps: List<String> = emptyList(),
+    // Appearance: AppTheme ordinal, AMOLED black, and the day window (minutes since midnight)
+    // used by the Day/Night and Time-based themes.
+    val theme: Int = 0,
+    val pureBlack: Boolean = false,
+    val dayStartMin: Int = 6 * 60,
+    val dayEndMin: Int = 18 * 60 + 30,
 ) {
     /** Keeps thresholds ordered, on a 5 km/h grid and at least 10 km/h apart. */
     fun normalized(): Settings {
@@ -96,6 +102,10 @@ class SettingsRepository private constructor(context: Context) {
             mapsWifiOnly = prefs.getBoolean(K_MAPS_WIFI, d.mapsWifiOnly),
             bluetoothMusic = prefs.getBoolean(K_BT_MUSIC, d.bluetoothMusic),
             favouriteApps = prefs.getString(K_FAVS, "").orEmpty().split('\n').filter { it.isNotBlank() },
+            theme = prefs.getInt(K_THEME, d.theme),
+            pureBlack = prefs.getBoolean(K_PURE_BLACK, d.pureBlack),
+            dayStartMin = prefs.getInt(K_DAY_START, d.dayStartMin),
+            dayEndMin = prefs.getInt(K_DAY_END, d.dayEndMin),
         ).normalized()
     }
 
@@ -115,6 +125,10 @@ class SettingsRepository private constructor(context: Context) {
             .putBoolean(K_MAPS_WIFI, s.mapsWifiOnly)
             .putBoolean(K_BT_MUSIC, s.bluetoothMusic)
             .putString(K_FAVS, s.favouriteApps.joinToString("\n"))
+            .putInt(K_THEME, s.theme)
+            .putBoolean(K_PURE_BLACK, s.pureBlack)
+            .putInt(K_DAY_START, s.dayStartMin)
+            .putInt(K_DAY_END, s.dayEndMin)
             .apply()
     }
 
@@ -134,6 +148,10 @@ class SettingsRepository private constructor(context: Context) {
         private const val K_MAPS_WIFI = "maps_wifi_only"
         private const val K_BT_MUSIC = "bluetooth_music"
         private const val K_FAVS = "favourite_apps"
+        private const val K_THEME = "theme"
+        private const val K_PURE_BLACK = "pure_black"
+        private const val K_DAY_START = "day_start_min"
+        private const val K_DAY_END = "day_end_min"
 
         @Volatile private var instance: SettingsRepository? = null
 

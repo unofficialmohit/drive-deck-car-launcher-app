@@ -28,14 +28,16 @@ class DockTabView @JvmOverloads constructor(
     private val pressRadius = 26f * resources.displayMetrics.density
 
     private val underlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.accent_copper)
+        color = Palette.color(R.color.accent_copper)
     }
     private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.raised)
+        color = Palette.color(R.color.raised)
     }
 
     private var progress = 0f
     private var animator: ValueAnimator? = null
+
+    private var tintedWith = 0
 
     var accent: Int
         get() = underlinePaint.color
@@ -49,7 +51,8 @@ class DockTabView @JvmOverloads constructor(
         val a = context.obtainStyledAttributes(attrs, intArrayOf(android.R.attr.src))
         icon = a.getDrawable(0)?.mutate()
         a.recycle()
-        icon?.setTint(ContextCompat.getColor(context, R.color.text_primary))
+        icon?.setTint(Palette.color(R.color.text_primary))
+        tintedWith = Palette.color(R.color.text_primary)
         isClickable = true
         isFocusable = true
         isSoundEffectsEnabled = false
@@ -85,6 +88,13 @@ class DockTabView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        // Theme colours can change at any time (time-based theme).
+        pressPaint.color = Palette.color(R.color.raised)
+        val iconColor = Palette.color(R.color.text_primary)
+        if (iconColor != tintedWith) {
+            tintedWith = iconColor
+            icon?.setTint(iconColor)
+        }
         val cx = width / 2f
         val cy = height / 2f - underlineHeight * 2f
 

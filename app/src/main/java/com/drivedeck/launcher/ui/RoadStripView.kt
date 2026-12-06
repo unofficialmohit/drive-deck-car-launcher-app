@@ -46,7 +46,7 @@ class RoadStripView @JvmOverloads constructor(
     private var lastFrame = 0L
     private var speedKmh = 0f
 
-    var accent: Int = ContextCompat.getColor(context, R.color.accent_copper)
+    var accent: Int = Palette.color(R.color.accent_copper)
         set(value) {
             if (field == value) return
             field = value
@@ -76,7 +76,7 @@ class RoadStripView @JvmOverloads constructor(
         rightNear = w * 0.92f
         leftFar = w * 0.40f
         rightFar = w * 0.60f
-        val line = ContextCompat.getColor(context, R.color.text_muted)
+        val line = Palette.color(R.color.text_muted)
         edgePaint.shader = LinearGradient(
             0f, 0f, 0f, h.toFloat(),
             ColorUtils.setAlphaComponent(line, 0),

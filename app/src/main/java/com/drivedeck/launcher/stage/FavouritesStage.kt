@@ -1,5 +1,6 @@
 package com.drivedeck.launcher.stage
 
+import com.drivedeck.launcher.ui.Palette
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.view.LayoutInflater
@@ -42,16 +43,14 @@ class FavouritesStage(
     private var count: TextView? = null
     private var hint: TextView? = null
     private var adapter: PickAdapter? = null
-    private var colorHint = 0
-    private var colorWarn = 0
+    private val colorHint: Int get() = Palette.color(R.color.text_muted)
+    private val colorWarn: Int get() = Palette.color(R.color.speed_signal)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun createView(inflater: LayoutInflater, parent: ViewGroup): View {
         val v = inflater.inflate(R.layout.stage_favourites, parent, false)
         count = v.findViewById(R.id.fav_count)
         hint = v.findViewById(R.id.fav_hint)
-        colorHint = ContextCompat.getColor(v.context, R.color.text_muted)
-        colorWarn = ContextCompat.getColor(v.context, R.color.speed_signal)
         val a = PickAdapter(scope, Dispatchers.IO.limitedParallelism(1), ::toggle)
         adapter = a
         val cellWidth = v.resources.getDimensionPixelSize(R.dimen.app_cell_width)

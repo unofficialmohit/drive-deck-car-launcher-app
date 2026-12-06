@@ -71,6 +71,7 @@ class DriveService : Service() {
     private val mutableState = MutableStateFlow(DriveState())
     private val mutableLibrary = MutableStateFlow(LibraryState())
     private val estimator = SpeedEstimator()
+    private val tripRecorder = TripRecorder()
 
     private lateinit var locationManager: LocationManager
     private lateinit var music: MusicController
@@ -94,6 +95,7 @@ class DriveService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        TripStore.init(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         music = MusicController(this) { onMusicChanged() }
         btMusic = BluetoothMusicController(
@@ -153,6 +155,8 @@ class DriveService : Service() {
                     screenOn = false
                     music.onScreenOff()
                     stopGps()
+                    tripRecorder.reset()
+                    TripStore.flush(SystemClock.elapsedRealtime())
                     publish()
                 }
                 Intent.ACTION_SCREEN_ON -> {
@@ -162,7 +166,10 @@ class DriveService : Service() {
                     ensureTicker()
                 }
                 // Clean power-off: keep the exact resume point.
-                Intent.ACTION_SHUTDOWN -> music.saveProgress()
+                Intent.ACTION_SHUTDOWN -> {
+                    music.saveProgress()
+                    TripStore.flush(SystemClock.elapsedRealtime())
+                }
             }
         }
     }
@@ -185,6 +192,7 @@ class DriveService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        TripStore.flush(SystemClock.elapsedRealtime())
         try {
             unregisterReceiver(screenReceiver)
         } catch (e: IllegalArgumentException) {
@@ -502,6 +510,10 @@ class DriveService : Service() {
             bearingDeg = if (location.hasBearing()) location.bearing else null,
             accuracyM = if (location.hasAccuracy()) location.accuracy else null,
         )
+        // Trip statistics use the true GPS speed (no speedometer correction).
+        val t = location.elapsedRealtimeNanos / 1_000_000L
+        tripRecorder.onFix(t, estimator.speedKmh(t), if (location.hasAccuracy()) location.accuracy else null)
+            ?.let { TripStore.record(it, SystemClock.elapsedRealtime()) }
         publish()
     }
 

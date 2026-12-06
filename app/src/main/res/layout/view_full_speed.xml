@@ -9,7 +9,7 @@
         android:id="@+id/full_gauge"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="@dimen/stage_padding"
+        android:layout_marginTop="64dp"
         android:layout_marginBottom="72dp"
         android:importantForAccessibility="no" />
 
@@ -49,4 +49,46 @@
         android:layout_gravity="top|end"
         android:layout_margin="@dimen/stage_padding"
         android:text="@string/full_tap_to_close" />
+
+    <!-- Today's trip: distance + driving time on the left, speeds on the right
+         (the round dial leaves the sides free, so the gauge keeps its size). -->
+    <LinearLayout
+        android:id="@+id/full_trip_left"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start|center_vertical"
+        android:layout_marginStart="@dimen/stage_padding"
+        android:orientation="vertical">
+        <include
+            android:id="@+id/full_stat_distance"
+            layout="@layout/view_full_stat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="28dp" />
+        <include
+            android:id="@+id/full_stat_time"
+            layout="@layout/view_full_stat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/full_trip_right"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="end|center_vertical"
+        android:layout_marginEnd="@dimen/stage_padding"
+        android:orientation="vertical">
+        <include
+            android:id="@+id/full_stat_avg"
+            layout="@layout/view_full_stat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="28dp" />
+        <include
+            android:id="@+id/full_stat_top"
+            layout="@layout/view_full_stat"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
 </FrameLayout>

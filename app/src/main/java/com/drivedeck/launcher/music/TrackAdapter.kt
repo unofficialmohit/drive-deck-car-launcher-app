@@ -1,5 +1,6 @@
 package com.drivedeck.launcher.music
 
+import com.drivedeck.launcher.ui.Palette
 import android.annotation.SuppressLint
 import android.view.LayoutInflater
 import android.view.View
@@ -63,7 +64,7 @@ class TrackAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val v = LayoutInflater.from(parent.context).inflate(R.layout.item_track, parent, false)
         Fonts.applyTo(v)
-        if (primary == 0) primary = ContextCompat.getColor(parent.context, R.color.text_primary)
+        if (primary == 0) primary = Palette.color(R.color.text_primary)
         val holder = Holder(v)
         v.setOnClickListener { if (holder.id != Long.MIN_VALUE) onClick(holder.id) }
         return holder

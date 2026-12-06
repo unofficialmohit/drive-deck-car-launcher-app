@@ -17,7 +17,7 @@
         android:paddingStart="@dimen/row_padding"
         android:paddingEnd="@dimen/stage_padding_settings">
 
-        <!-- Source switch centred over the player (like the content below); list button at the end -->
+        <!-- Source switch centred over the player (like the content below); list button at the start -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
@@ -31,7 +31,7 @@
             <ImageButton
                 android:id="@+id/music_list_toggle"
                 style="@style/Deck.MapButton"
-                android:layout_gravity="end|center_vertical"
+                android:layout_gravity="start|center_vertical"
                 android:contentDescription="@string/music_show_list"
                 android:src="@drawable/ic_queue" />
         </FrameLayout>
@@ -41,6 +41,7 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:gravity="center_vertical"
+            android:paddingTop="16dp"
             android:orientation="vertical">
 
         <ImageView
@@ -148,6 +149,17 @@
                 android:src="@drawable/ic_next" />
 
         </LinearLayout>
+
+        <!-- Bluetooth problems (no device, permission, notification access); tap to fix when possible -->
+        <TextView
+            android:id="@+id/music_bt_notice"
+            style="@style/Deck.Text.Small"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:textColor="@color/text_secondary"
+            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="match_parent"

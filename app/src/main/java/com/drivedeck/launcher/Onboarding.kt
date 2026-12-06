@@ -1,5 +1,6 @@
 package com.drivedeck.launcher
 
+import com.drivedeck.launcher.ui.Palette
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -91,7 +92,7 @@ class Onboarding(
         row.findViewById<TextView>(R.id.row_body).setText(body)
         val state = row.findViewById<TextView>(R.id.row_state)
         state.text = if (isGranted) activity.getString(R.string.onb_granted) else ""
-        state.setTextColor(ContextCompat.getColor(activity, R.color.speed_jade))
+        state.setTextColor(Palette.color(R.color.speed_jade))
     }
 
     companion object {

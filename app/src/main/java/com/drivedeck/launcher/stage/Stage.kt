@@ -13,6 +13,7 @@ enum class StageId(val dockIndex: Int) {
     SETTINGS(4),
     OFFLINE_MAPS(4), // lives under Settings
     FAVOURITES(4),   // lives under Settings
+    TRIPS(4),        // opened from the Settings tile
 }
 
 /**

@@ -29,14 +29,14 @@ class SliderView @JvmOverloads constructor(
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 2f * density
         strokeCap = Paint.Cap.ROUND
-        color = ContextCompat.getColor(context, R.color.hairline)
+        color = Palette.color(R.color.hairline)
     }
     private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 3f * density
         strokeCap = Paint.Cap.ROUND
     }
     private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.text_primary)
+        color = Palette.color(R.color.text_primary)
     }
     private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -57,7 +57,7 @@ class SliderView @JvmOverloads constructor(
     var value = 0
         private set
 
-    var activeColor: Int = ContextCompat.getColor(context, R.color.accent_copper)
+    var activeColor: Int = Palette.color(R.color.accent_copper)
         set(v) {
             field = v
             activePaint.color = v
@@ -172,6 +172,9 @@ class SliderView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        // Theme colours can change at any time (time-based theme).
+        trackPaint.color = Palette.color(R.color.hairline)
+        thumbPaint.color = Palette.color(R.color.text_primary)
         val cy = height / 2f
         val x = xFor(value)
         canvas.drawLine(pad, cy, width - pad, cy, trackPaint)

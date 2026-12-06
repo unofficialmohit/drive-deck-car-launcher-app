@@ -1,5 +1,6 @@
 package com.drivedeck.launcher.stage
 
+import com.drivedeck.launcher.ui.Palette
 import android.app.Application
 import android.content.res.ColorStateList
 import android.os.Handler
@@ -77,7 +78,7 @@ class MapStage(
     private var following = true
     private var freeUntil = 0L
     private var shownFollowText: String? = null
-    private var colorSecondary = 0
+    private val colorSecondary: Int get() = Palette.color(R.color.text_secondary)
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -90,7 +91,6 @@ class MapStage(
     override fun createView(inflater: LayoutInflater, parent: ViewGroup): View {
         val v = inflater.inflate(R.layout.stage_map, parent, false)
         val ctx = v.context
-        colorSecondary = ContextCompat.getColor(ctx, R.color.text_secondary)
         followLabel = v.findViewById(R.id.map_follow)
         controls = v.findViewById(R.id.map_controls)
         stageRoot = v

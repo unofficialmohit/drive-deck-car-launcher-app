@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import com.drivedeck.launcher.drive.AudioSource
 import com.drivedeck.launcher.drive.DriveState
 
-/** Home: large time + date and three big tiles (Map, Music, Bluetooth). Nothing else. */
+/** Home: large time + date and big tiles (Map, Music, Bluetooth). Nothing else. */
 class HomeStage(
     private val use24h: Boolean,
     private val navigate: (StageId) -> Unit,
@@ -32,6 +32,7 @@ class HomeStage(
     private val favourites: List<String>,
     private val openApp: (AppEntry) -> Unit,
     private var lastState: DriveState,
+    private val useMph: Boolean = false,
 ) : Stage(StageId.HOME) {
 
     private val stageJob = SupervisorJob(parentScope.coroutineContext[Job])

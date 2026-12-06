@@ -25,12 +25,12 @@ class SpeedColorBarView @JvmOverloads constructor(
     private val barH = 8f * density
 
     private val palette = intArrayOf(
-        ContextCompat.getColor(context, R.color.speed_jade),
-        ContextCompat.getColor(context, R.color.speed_glacier),
-        ContextCompat.getColor(context, R.color.speed_ember),
-        ContextCompat.getColor(context, R.color.speed_signal),
+        Palette.color(R.color.speed_jade),
+        Palette.color(R.color.speed_glacier),
+        Palette.color(R.color.speed_ember),
+        Palette.color(R.color.speed_signal),
     )
-    private val copper = ContextCompat.getColor(context, R.color.accent_copper)
+    private val copper: Int get() = Palette.color(R.color.accent_copper)
 
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -39,7 +39,7 @@ class SpeedColorBarView @JvmOverloads constructor(
         letterSpacing = 0.08f
         textAlign = Paint.Align.CENTER
         fontFeatureSettings = "tnum"
-        color = ContextCompat.getColor(context, R.color.text_muted)
+        color = Palette.color(R.color.text_muted)
     }
     private val bar = RectF()
 
@@ -92,6 +92,8 @@ class SpeedColorBarView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        // Theme colours can change at any time (time-based theme).
+        labelPaint.color = Palette.color(R.color.text_muted)
         canvas.drawRoundRect(bar, barH / 2f, barH / 2f, barPaint)
         if (!enabledColors) return
         val max = scaleMax()

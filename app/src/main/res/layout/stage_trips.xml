@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Trips: Month / Year / All time.
+  Month: year chips → month chips → day chips ("Whole month" + only days with data).
+  Year: year chips. Summary cards + a tappable bar chart for the chosen period.
+-->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fadingEdgeLength="24dp"
+    android:overScrollMode="never"
+    android:requiresFadingEdge="vertical"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/stage_padding_settings"
+        android:paddingTop="@dimen/gutter"
+        android:paddingEnd="@dimen/stage_padding_settings"
+        android:paddingBottom="@dimen/stage_padding">
+
+        <!-- Title + period switch -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/row_padding"
+            android:paddingEnd="@dimen/row_padding">
+
+            <TextView
+                style="@style/Deck.Text.Label.Muted"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/trips_title" />
+
+            <com.drivedeck.launcher.ui.SegmentedView
+                android:id="@+id/trips_mode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <!-- Filters: only dates that have data -->
+        <LinearLayout
+            android:id="@+id/trips_filters"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical">
+
+            <include
+                android:id="@+id/trips_years"
+                layout="@layout/view_chip_row" />
+
+            <include
+                android:id="@+id/trips_months"
+                layout="@layout/view_chip_row" />
+
+            <include
+                android:id="@+id/trips_days"
+                layout="@layout/view_chip_row" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/hairline"
+            android:layout_marginTop="6dp"
+            android:background="@color/hairline" />
+
+        <LinearLayout
+            android:id="@+id/trips_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- Period name, e.g. "Saturday, 6 December 2026" -->
+            <TextView
+                android:id="@+id/trips_period"
+                style="@style/Deck.Text.Title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:paddingStart="@dimen/row_padding"
+                android:paddingEnd="@dimen/row_padding"
+                android:textColor="@color/text_primary"
+                android:textSize="22sp" />
+
+            <TextView
+                android:id="@+id/trips_period_sub"
+                style="@style/Deck.Text.Small"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:paddingStart="@dimen/row_padding"
+                android:paddingEnd="@dimen/row_padding" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/row_padding"
+                android:layout_marginTop="12dp"
+                android:layout_marginEnd="@dimen/row_padding"
+                android:orientation="horizontal">
+
+                <include
+                    android:id="@+id/stat_distance"
+                    layout="@layout/view_trip_stat" />
+
+                <Space
+                    android:layout_width="@dimen/tile_gap"
+                    android:layout_height="1dp" />
+
+                <include
+                    android:id="@+id/stat_avg"
+                    layout="@layout/view_trip_stat" />
+
+                <Space
+                    android:layout_width="@dimen/tile_gap"
+                    android:layout_height="1dp" />
+
+                <include
+                    android:id="@+id/stat_time"
+                    layout="@layout/view_trip_stat" />
+
+                <Space
+                    android:layout_width="@dimen/tile_gap"
+                    android:layout_height="1dp" />
+
+                <include
+                    android:id="@+id/stat_extra"
+                    layout="@layout/view_trip_stat" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/trips_chart_label"
+                style="@style/Deck.Text.Label.Muted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:paddingStart="@dimen/row_padding"
+                android:paddingEnd="@dimen/row_padding" />
+
+            <com.drivedeck.launcher.ui.BarChartView
+                android:id="@+id/trips_chart"
+                android:layout_width="match_parent"
+                android:layout_height="170dp"
+                android:layout_marginStart="@dimen/row_padding"
+                android:layout_marginTop="6dp"
+                android:layout_marginEnd="@dimen/row_padding" />
+        </LinearLayout>
+
+        <!-- No data yet -->
+        <LinearLayout
+            android:id="@+id/trips_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="80dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_trips"
+                android:tint="@color/text_muted" />
+
+            <TextView
+                style="@style/Deck.Text.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="@string/trips_empty_title"
+                android:textColor="@color/text_primary" />
+
+            <TextView
+                style="@style/Deck.Text.Body"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:maxWidth="420dp"
+                android:text="@string/trips_empty_body" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

@@ -1,5 +1,6 @@
 package com.drivedeck.launcher.stage
 
+import com.drivedeck.launcher.ui.Palette
 import com.drivedeck.launcher.ui.HoldSeek
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -8,6 +9,7 @@ import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
@@ -60,6 +62,7 @@ class MusicStage(
     private var side: View? = null
     private var divider: View? = null
     private var listToggle: ImageButton? = null
+    private var btNotice: TextView? = null
     private var btStatus: TextView? = null
     private var count: TextView? = null
     private var empty: View? = null
@@ -79,14 +82,12 @@ class MusicStage(
     private var shownTotalSec = -1L
     private var scrolledToCurrent = false
 
-    private var colorSecondary = 0
-    private var colorMuted = 0
+    private val colorSecondary: Int get() = Palette.color(R.color.text_secondary)
+    private val colorMuted: Int get() = Palette.color(R.color.text_muted)
 
     override fun createView(inflater: LayoutInflater, parent: ViewGroup): View {
         val v = inflater.inflate(R.layout.stage_music, parent, false)
         val ctx = v.context
-        colorSecondary = ContextCompat.getColor(ctx, R.color.text_secondary)
-        colorMuted = ContextCompat.getColor(ctx, R.color.text_muted)
 
         art = v.findViewById<ImageView>(R.id.music_art).apply {
             clipToOutline = true
@@ -112,6 +113,7 @@ class MusicStage(
         side = v.findViewById(R.id.music_side)
         divider = v.findViewById(R.id.music_divider)
         btStatus = v.findViewById(R.id.music_bt_status)
+        btNotice = v.findViewById(R.id.music_bt_notice)
         listToggle = v.findViewById<ImageButton>(R.id.music_list_toggle).apply {
             setOnClickListener {
                 listOpen = !listOpen
@@ -152,6 +154,8 @@ class MusicStage(
     }
 
     override fun onDestroyView() {
+        listOpen = false
+        closeOverlay()
         artJob?.cancel()
         artJob = null
         art?.setImageDrawable(null)
@@ -161,7 +165,7 @@ class MusicStage(
         list?.adapter = null
         art = null; title = null; artist = null; seek = null; elapsed = null; total = null
         play = null; shuffle = null; repeat = null; list = null; sourcePicker = null; listLabel = null; count = null
-        side = null; divider = null; listToggle = null; btStatus = null
+        side = null; divider = null; listToggle = null; btStatus = null; btNotice = null
         empty = null; emptyText = null; emptyAction = null; adapter = null
         shownPlayIcon = 0
         shownTrack = UNSET_TRACK
@@ -180,6 +184,8 @@ class MusicStage(
         seek?.activeColor = color
         adapter?.setAccent(color)
         renderModes(lastState)
+        // Theme changes also land here: refresh the list button's icon colour.
+        if (listToggle != null) renderRightPanel(lastState, lastLibrary)
     }
 
     fun setLibrary(lib: LibraryState) {
@@ -290,7 +296,30 @@ class MusicStage(
             // Bluetooth: no list. The side panel only appears when something needs
             // fixing; otherwise a small status line sits under the song.
             val problem = !state.btHasPermission || !state.btConnected || state.btNeedsNotificationAccess
-            setSide(problem)
+            if (listOpen) closeList()
+            // Never a side panel in Bluetooth mode: problems show as one line under the controls.
+            setSide(false)
+            btNotice?.visibility = if (problem) View.VISIBLE else View.GONE
+            when {
+                !state.btHasPermission -> {
+                    btNotice?.setText(R.string.music_bt_no_permission_tap)
+                    btNotice?.setOnClickListener { onAllowAccess() }
+                }
+                !state.btConnected -> {
+                    btNotice?.setText(R.string.music_bt_disconnected)
+                    btNotice?.setOnClickListener(null)
+                    btNotice?.isClickable = false
+                }
+                state.btNeedsNotificationAccess -> {
+                    btNotice?.setText(R.string.music_bt_need_notif_tap)
+                    btNotice?.setOnClickListener {
+                        try {
+                            ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
             listToggle?.visibility = View.GONE
             btStatus?.visibility = if (problem) View.GONE else View.VISIBLE
             btStatus?.text = if (!state.btDeviceName.isNullOrBlank()) {
@@ -303,12 +332,14 @@ class MusicStage(
 
         // Local: list hidden until the list button is pressed.
         btStatus?.visibility = View.GONE
+        btNotice?.visibility = View.GONE
         listToggle?.visibility = View.VISIBLE
         listToggle?.contentDescription = ctx.getString(if (listOpen) R.string.music_hide_list else R.string.music_show_list)
         listToggle?.imageTintList = android.content.res.ColorStateList.valueOf(
-            if (listOpen) accent else ContextCompat.getColor(ctx, R.color.text_primary),
+            if (listOpen) accent else Palette.color(R.color.text_primary),
         )
-        setSide(listOpen)
+        setSide(false)
+        if (listOpen) openOverlay() else closeOverlay()
 
         listLabel?.setText(R.string.music_library)
         count?.text = if (lib.status == LibraryState.Status.READY) {
@@ -331,6 +362,77 @@ class MusicStage(
                 if (lib.status == LibraryState.Status.NO_PERMISSION) onAllowAccess() else controls()?.rescan()
             }
         }
+    }
+
+    private var overlay: FrameLayout? = null
+    private var sideHome: ViewGroup? = null
+    private var sideIndex = 0
+    private var sideParams: ViewGroup.LayoutParams? = null
+
+    private fun closeList() {
+        listOpen = false
+        renderRightPanel(lastState, lastLibrary)
+    }
+
+    /**
+     * The local list floats over the speedometer panel. A transparent layer over
+     * the whole screen closes it on any tap outside the list (the list button
+     * included, since it sits under that layer).
+     */
+    private fun openOverlay() {
+        val s = side ?: return
+        if (s.parent === overlay && overlay != null) return
+        val root = s.rootView.findViewById<ViewGroup>(R.id.root) ?: return
+        val panel = root.findViewById<View>(R.id.drive_panel) ?: return
+        if (panel.width == 0) { panel.post { if (listOpen) openOverlay() }; return }
+        val home = s.parent as ViewGroup
+        sideHome = home
+        sideIndex = home.indexOfChild(s)
+        sideParams = s.layoutParams
+        home.removeView(s)
+        val rootLoc = IntArray(2).also { root.getLocationInWindow(it) }
+        val panelLoc = IntArray(2).also { panel.getLocationInWindow(it) }
+        val layer = overlay ?: FrameLayout(root.context).apply {
+            isClickable = true
+            setOnClickListener { closeList() }
+            this@MusicStage.overlay = this
+        }
+        s.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Palette.color(R.color.surface)) // solid: the speedometer must not show through
+            cornerRadius = 16f * root.resources.displayMetrics.density
+            setStroke(root.resources.displayMetrics.density.toInt().coerceAtLeast(1), Palette.color(R.color.hairline))
+        }
+        s.isClickable = true // taps inside the list never reach the layer
+        s.setPadding(s.paddingLeft, s.paddingLeft, s.paddingLeft, s.paddingLeft)
+        s.visibility = View.VISIBLE
+        layer.addView(s, FrameLayout.LayoutParams(panel.width, panel.height).apply {
+            leftMargin = panelLoc[0] - rootLoc[0]
+            topMargin = panelLoc[1] - rootLoc[1]
+        })
+        if (layer.parent == null) {
+            root.addView(layer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    private fun closeOverlay() {
+        val layer = overlay ?: return
+        val s = side
+        if (s != null && s.parent === layer) {
+            layer.removeView(s)
+            s.background = null
+            s.isClickable = false
+            s.setPadding(s.paddingLeft, 0, 0, 0)
+            s.visibility = View.GONE
+            sideHome?.addView(s, sideIndex, sideParams)
+        }
+        (layer.parent as? ViewGroup)?.removeView(layer)
+        overlay = null
+        sideHome = null
+        sideParams = null
+    }
+
+    override fun onHidden() {
+        if (listOpen) closeList()
     }
 
     private fun setSide(show: Boolean) {

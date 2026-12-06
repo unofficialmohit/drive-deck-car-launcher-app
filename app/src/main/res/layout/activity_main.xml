@@ -74,6 +74,51 @@
                 android:gravity="center"
                 android:text="@string/heading_placeholder" />
 
+            <!-- Today's trip: distance and driving time (icon + value) -->
+            <LinearLayout
+                android:id="@+id/trip_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_trips"
+                    android:tint="@color/text_secondary" />
+
+                <TextView
+                    android:id="@+id/trip_distance"
+                    style="@style/Deck.Text.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:fontFeatureSettings="tnum"
+                    android:maxLines="1"
+                    android:textColor="@color/text_primary" />
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginStart="18dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_timer"
+                    android:tint="@color/text_secondary" />
+
+                <TextView
+                    android:id="@+id/trip_time"
+                    style="@style/Deck.Text.Label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:fontFeatureSettings="tnum"
+                    android:maxLines="1"
+                    android:textColor="@color/text_primary" />
+            </LinearLayout>
+
             <com.drivedeck.launcher.ui.RoadStripView
                 android:id="@+id/road_strip"
                 android:layout_width="match_parent"

@@ -16,6 +16,105 @@
         android:paddingEnd="@dimen/stage_padding_settings"
         android:paddingBottom="@dimen/stage_padding">
 
+        <!-- ================= SECTION TILES (each opens its own page) ================= -->
+        <LinearLayout
+            android:id="@+id/settings_tiles"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="@dimen/gutter">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/settings_tile_h"
+            android:layout_marginTop="@dimen/tile_gap"
+            android:orientation="horizontal">
+            <include
+                android:id="@+id/tile_set_theme"
+                layout="@layout/view_home_tile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+            <Space
+                android:layout_width="@dimen/tile_gap"
+                android:layout_height="match_parent" />
+            <include
+                android:id="@+id/tile_set_display"
+                layout="@layout/view_home_tile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+            <Space
+                android:layout_width="@dimen/tile_gap"
+                android:layout_height="match_parent" />
+            <include
+                android:id="@+id/tile_set_audio"
+                layout="@layout/view_home_tile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/settings_tile_h"
+            android:layout_marginTop="@dimen/tile_gap"
+            android:orientation="horizontal">
+            <include
+                android:id="@+id/tile_set_maps"
+                layout="@layout/view_home_tile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+            <Space
+                android:layout_width="@dimen/tile_gap"
+                android:layout_height="match_parent" />
+            <include
+                android:id="@+id/tile_set_trips"
+                layout="@layout/view_home_tile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+            <Space
+                android:layout_width="@dimen/tile_gap"
+                android:layout_height="match_parent" />
+            <include
+                android:id="@+id/tile_set_about"
+                layout="@layout/view_home_tile"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+        </LinearLayout>
+        </LinearLayout>
+
+        <!-- ================= THEME ================= -->
+        <include
+            android:id="@+id/header_theme"
+            layout="@layout/view_settings_header" />
+
+        <LinearLayout
+            android:id="@+id/body_theme"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/theme_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <include
+                android:id="@+id/set_pure_black"
+                layout="@layout/view_setting_toggle" />
+
+            <include
+                android:id="@+id/set_day_start"
+                layout="@layout/view_setting_value" />
+
+            <include
+                android:id="@+id/set_day_end"
+                layout="@layout/view_setting_value" />
+        </LinearLayout>
+
         <!-- ================= DISPLAY ================= -->
         <include
             android:id="@+id/header_display"
