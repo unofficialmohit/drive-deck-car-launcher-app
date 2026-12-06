@@ -285,8 +285,9 @@ class DriveService : Service() {
             return
         }
         if (!storageReceiverRegistered) {
-            registerReceiver(
-                storageReceiver,
+            // Android 14+ requires an export flag; mount events are system broadcasts.
+            ContextCompat.registerReceiver(
+                this, storageReceiver,
                 IntentFilter().apply {
                     addAction(Intent.ACTION_MEDIA_MOUNTED)
                     addAction(Intent.ACTION_MEDIA_UNMOUNTED)
@@ -295,6 +296,7 @@ class DriveService : Service() {
                     addAction(Intent.ACTION_MEDIA_SCANNER_FINISHED)
                     addDataScheme("file")
                 },
+                ContextCompat.RECEIVER_NOT_EXPORTED,
             )
             storageReceiverRegistered = true
         }

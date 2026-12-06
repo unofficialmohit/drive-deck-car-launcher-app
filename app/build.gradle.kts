@@ -10,8 +10,8 @@ plugins {
 // so 32-bit and 64-bit builds never clash and a 64-bit device always prefers
 // the arm64 APK when several are offered (e.g. by a store).
 // ---------------------------------------------------------------------------
-val baseVersionCode = 1
-val baseVersionName = "1.0.0"
+val baseVersionCode = 2
+val baseVersionName = "1.0.1"
 
 val abiCodes = mapOf(
     "armeabi-v7a" to 1, // 32-bit ARM  (most 1–1.5 GB head units)
