@@ -1,5 +1,6 @@
 package com.drivedeck.launcher
 
+import com.drivedeck.launcher.ui.HoldSeek
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.app.Activity
@@ -167,8 +168,8 @@ class MainActivity : Activity() {
                 controls?.playPause()
             }
         }
-        findViewById<View>(R.id.mini_prev).setOnClickListener { controls?.previous() }
-        findViewById<View>(R.id.mini_next).setOnClickListener { controls?.next() }
+        HoldSeek.attach(findViewById(R.id.mini_prev), -HoldSeek.STEP_MS, { controls?.previous() }) { controls?.seekBy(it) }
+        HoldSeek.attach(findViewById(R.id.mini_next), HoldSeek.STEP_MS, { controls?.next() }) { controls?.seekBy(it) }
 
         // Order must match StageId.dockIndex.
         tabs = arrayOf(

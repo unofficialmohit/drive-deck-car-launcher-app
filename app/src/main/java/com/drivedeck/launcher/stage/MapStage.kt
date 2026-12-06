@@ -276,6 +276,13 @@ class MapStage(
     /** Activity entered/left full screen: drop the stage margins and swap the icon. */
     fun setFullscreen(on: Boolean) {
         isFullscreen = on
+        // The speed panel (with its clock) is hidden in full screen: show our own.
+        stageRoot?.findViewById<android.widget.TextClock>(R.id.map_clock)?.apply {
+            visibility = if (on) View.VISIBLE else View.GONE
+            val pattern = if (com.drivedeck.launcher.settings.SettingsRepository.get(context).current.use24h) "HH:mm" else "h:mm a"
+            format12Hour = pattern
+            format24Hour = pattern
+        }
         fullscreenButton?.apply {
             setImageResource(if (on) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen)
             contentDescription = context.getString(if (on) R.string.map_fullscreen_exit else R.string.map_fullscreen)

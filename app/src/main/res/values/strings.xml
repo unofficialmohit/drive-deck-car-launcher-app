@@ -75,6 +75,8 @@
     <string name="sens_low">Low</string>
     <string name="sens_medium">Medium</string>
     <string name="sens_high">High</string>
+    <string name="set_speed_corr">Speedometer match</string>
+    <string name="set_speed_corr_value">+%1$d%%</string>
     <string name="set_max_boost">Maximum boost</string>
     <plurals name="boost_steps">
         <item quantity="one">+%d step</item>
@@ -92,6 +94,10 @@
 
     <!-- Music -->
     <string name="music_library">Library</string>
+    <string name="music_show_list">Show song list</string>
+    <string name="music_hide_list">Hide song list</string>
+    <string name="music_bt_status">Playing from %1$s</string>
+    <string name="music_bt_status_plain">Playing from your phone</string>
     <string name="music_source_local">Local</string>
     <string name="music_source_bt">Bluetooth</string>
     <string name="music_bt_disconnected">No Bluetooth device connected.\nPair your phone in system settings.</string>

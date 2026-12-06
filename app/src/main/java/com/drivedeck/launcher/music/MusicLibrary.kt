@@ -27,7 +27,9 @@ object MusicLibrary {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
+            MediaStore.Audio.Media.DATA,
         )
+        val knownPaths = HashSet<String>()
         val result = ArrayList<Track>()
         val cursor = try {
             context.contentResolver.query(
@@ -48,7 +50,9 @@ object MusicLibrary {
             val iAlbum = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
             val iAlbumId = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val iDuration = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val iData = c.getColumnIndex(MediaStore.Audio.Media.DATA)
             while (c.moveToNext()) {
+                if (iData >= 0) c.getString(iData)?.let { knownPaths += it }
                 val duration = c.getLong(iDuration)
                 if (duration in 1 until MIN_DURATION_MS) continue
                 result += Track(
@@ -61,8 +65,75 @@ object MusicLibrary {
                 )
             }
         }
+        // Head units often mount USB sticks / SD cards outside Android's media
+        // scanner (e.g. Topway: /storage/usbdisk, /storage/extsd0), so MediaStore
+        // never lists them. Walk those folders directly as well.
+        for (root in removableRoots()) scanFolder(root, root, knownPaths, result)
         result.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
         return result
+    }
+
+    private val AUDIO_EXT = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "oga", "opus", "amr", "3gp", "mka")
+    private const val MAX_DEPTH = 8
+    private const val MAX_FILES = 8_000
+
+    /** Mounted removable storage roots (USB/SD), excluding internal storage. */
+    fun removableRoots(): List<java.io.File> {
+        val candidates = LinkedHashSet<java.io.File>()
+        for (p in FIXED_ROOTS) candidates += java.io.File(p)
+        java.io.File("/storage").listFiles()?.forEach {
+            if (it.name != "emulated" && it.name != "self") candidates += it
+        }
+        val seen = HashSet<String>()
+        return candidates.filter { f ->
+            val canon = try { f.canonicalPath } catch (e: Exception) { f.path }
+            f.isDirectory && f.canRead() && (f.list()?.isNotEmpty() == true) && seen.add(canon)
+        }
+    }
+
+    /** Cheap fingerprint of what's mounted, to decide when a rescan is needed. */
+    fun rootsSignature(): String = removableRoots().joinToString("|") { it.path }
+
+    private val FIXED_ROOTS = listOf(
+        "/storage/usbdisk", "/storage/usbdisk1", "/storage/usbdisk2", "/storage/extsd0", "/storage/extsd1",
+        "/mnt/usbdisk", "/extsd", "/storage/udisk", "/mnt/udisk", "/storage/sdcard1", "/mnt/extsd",
+    )
+
+    private fun scanFolder(root: java.io.File, dir: java.io.File, known: MutableSet<String>, out: MutableList<Track>, depth: Int = 0) {
+        if (depth > MAX_DEPTH || out.size >= MAX_FILES) return
+        val children = dir.listFiles() ?: return
+        for (f in children) {
+            if (out.size >= MAX_FILES) return
+            if (f.name.startsWith(".") || f.name == "Android" || f.name == "LOST.DIR") continue
+            if (f.isDirectory) {
+                scanFolder(root, f, known, out, depth + 1)
+                continue
+            }
+            val ext = f.name.substringAfterLast('.', "").lowercase()
+            if (ext !in AUDIO_EXT || f.length() < 64 * 1024) continue // skip tiny clips
+            val path = try { f.canonicalPath } catch (e: Exception) { f.path }
+            if (path in known || f.path in known) continue // already listed by MediaStore
+            known += path
+            out += Track(
+                // Stable negative id from the path (MediaStore ids are positive).
+                id = -(path.hashCode().toLong() and 0x7fffffffL) - 1L,
+                title = f.nameWithoutExtension.replace('_', ' ').trim().ifEmpty { f.name },
+                artist = f.parentFile?.name?.takeIf { it != root.name } ?: sourceLabel(root),
+                album = sourceLabel(root),
+                albumId = 0L,
+                durationMs = 0L,
+                path = path,
+            )
+        }
+    }
+
+    private fun sourceLabel(root: java.io.File): String {
+        val n = root.name.lowercase()
+        return when {
+            "usb" in n || "udisk" in n -> "USB"
+            "sd" in n -> "SD card"
+            else -> root.name
+        }
     }
 
     private fun clean(s: String?): String? =

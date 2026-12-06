@@ -130,6 +130,9 @@ class BluetoothMusicController(
                 addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
                 addAction(ACTION_A2DP_SINK_STATE_CHANGED)
                 addAction(ACTION_AVRCP_CONTROLLER_STATE_CHANGED)
+                addAction(ACTION_TRACK_EVENT)
+                addAction(ACTION_TW_ELEMENT_ATTR)
+                addAction(ACTION_A2DP_SINK_PLAYING_STATE)
             }
             ContextCompat.registerReceiver(context, btReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
             receiverRegistered = true
@@ -148,6 +151,7 @@ class BluetoothMusicController(
     }
 
     fun release() {
+        activityHandler.removeCallbacksAndMessages(null)
         BluetoothNotificationListener.onStateChanged = null
         if (receiverRegistered) {
             try {
@@ -205,6 +209,13 @@ class BluetoothMusicController(
     }
 
     fun playPause() {
+        // Topway-style units: the AVRCP session's state is stuck at "paused", so it
+        // can't decide. Use the audio actually coming out instead; otherwise every
+        // press sends "play" to a playing iPhone (and two quick ones skip a song).
+        if (trackEventMode) {
+            if (phoneAudioActive()) pause() else play()
+            return
+        }
         val compat = browserController
         val sys = activeSysController
         when {
@@ -302,10 +313,206 @@ class BluetoothMusicController(
         }
     }
 
+    // ------------------------------------------------------------------ last song memory
+
+    /**
+     * Topway's stack only announces the song when it changes, so after DriveDeck
+     * (re)starts mid-song there is nothing to show. Remember the last song per
+     * phone and show it as soon as that phone is connected; the next change
+     * from the phone replaces it.
+     */
+    private val songPrefs = context.getSharedPreferences("bt_last_song", Context.MODE_PRIVATE)
+    private var connectedAddress: String? = null
+
+    private fun saveLastSong(title: String, artist: String, album: String) {
+        val addr = connectedAddress ?: return
+        songPrefs.edit()
+            .putString("$addr.title", title)
+            .putString("$addr.artist", artist)
+            .putString("$addr.album", album)
+            .apply()
+    }
+
+    private fun restoreLastSong() {
+        if (currentTrack != null) return
+        val addr = connectedAddress ?: return
+        val title = songPrefs.getString("$addr.title", null) ?: return
+        val artist = songPrefs.getString("$addr.artist", "").orEmpty()
+        val album = songPrefs.getString("$addr.album", "").orEmpty()
+        trackEventMode = true
+        positionEstimated = true // no length known: progress row stays hidden
+        durationMs = 0L
+        updateTrackAndArt(title, artist, album, null)
+        isPlaying = phoneAudioActive()
+        startActivityPoll()
+        onChanged()
+    }
+
+    // ------------------------------------------------------------------ Topway AVRCP attributes
+
+    /**
+     * Topway's modified Bluetooth stack sends "com.android.getelementattrrsp" with
+     * the phone's title/artist/album on every song change (that's how the factory
+     * BT music app shows the name). Extras are plain strings; keys are matched
+     * loosely because they are not documented.
+     */
+    private fun onVendorElementAttr(intent: Intent) {
+        val extras = intent.extras ?: return
+        if (com.drivedeck.launcher.BuildConfig.DEBUG) {
+            android.util.Log.d("DriveDeckBT", "TW attr: " + extras.keySet().joinToString { k -> "$k=" + (try { extras.get(k) } catch (e: Exception) { e }) })
+        }
+        var title = ""
+        var artist = ""
+        var album = ""
+        var duration = -1L
+        for (k in extras.keySet()) {
+            val key = k.lowercase()
+            val v = try { extras.get(k) } catch (e: Exception) { null } ?: continue
+            when {
+                "title" in key || key == "name" || "song" in key -> title = v.toString()
+                "artist" in key -> artist = v.toString()
+                "album" in key -> album = v.toString()
+                ("duration" in key || "playing_time" in key || "playtime" in key) && v is Number -> duration = v.toLong()
+                ("duration" in key || "playing_time" in key) -> v.toString().toLongOrNull()?.let { duration = it }
+            }
+        }
+        if (title.isBlank() && artist.isBlank()) return // first, empty answer from the phone
+        trackEventMode = true
+        startActivityPoll()
+        saveLastSong(title.trim(), artist.trim(), album.trim())
+        val oldId = currentTrack?.id
+        updateTrackAndArt(title.trim(), artist.trim(), album.trim(), null)
+        if (duration > 0) {
+            durationMs = duration
+            positionEstimated = false
+        } else if (currentTrack?.id != oldId) {
+            // New song, no length known: start our own elapsed clock at 0:00.
+            positionEstimated = true
+            durationMs = 0L
+            basePositionMs = 0L
+            val wasPlaying = isPlaying
+            isPlaying = false
+            setPlayingEstimated(phoneAudioActive() || !wasPlaying)
+            if (!wasPlaying && isPlaying) onPlaybackStarted()
+        }
+        if (!isConnected) isConnected = true
+        onChanged()
+    }
+
+    // ------------------------------------------------------------------ AVRCP track events
+
+    /**
+     * True once the Bluetooth stack has sent us a TRACK_EVENT. On Android 8.1
+     * head units (e.g. Topway) the AVRCP media session stays empty and only
+     * these broadcasts carry the phone's song, so from then on they are the
+     * source of truth and the (empty) session must not overwrite them.
+     */
+    private var trackEventMode = false
+
+    /**
+     * The unit's stack gives the song but no length/position (Topway, Android 8.1).
+     * Then DriveDeck counts elapsed time itself: 0:00 at each new song, frozen
+     * while paused. [durationMs] stays 0 so the UI hides the progress bar.
+     */
+    var positionEstimated = false
+        private set
+
+    /** True while DriveDeck's own player is playing: its audio is not the phone's. */
+    var isLocalPlaying: () -> Boolean = { false }
+
+    private fun phoneAudioActive(): Boolean =
+        !isLocalPlaying() && try { audioManager.isMusicActive } catch (e: Exception) { isPlaying }
+
+    private val activityHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val activityPoll = object : Runnable {
+        override fun run() {
+            if (!trackEventMode || !isConnected) return
+            val playing = phoneAudioActive()
+            if (playing != isPlaying) {
+                val was = isPlaying
+                setPlayingEstimated(playing)
+                if (!was && isPlaying) onPlaybackStarted()
+                onChanged()
+            }
+            activityHandler.postDelayed(this, 1_000L)
+        }
+    }
+
+    /** In vendor-broadcast mode, follow real audio output (1 s) for the play/pause state. */
+    private fun startActivityPoll() {
+        activityHandler.removeCallbacks(activityPoll)
+        activityHandler.post(activityPoll)
+    }
+
+    private fun setPlayingEstimated(playing: Boolean) {
+        if (playing == isPlaying) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (playing) {
+            positionUpdateTimeMs = now
+        } else {
+            basePositionMs = positionMs()
+            positionUpdateTimeMs = 0L
+        }
+        isPlaying = playing
+    }
+
+    /**
+     * android.bluetooth.avrcp-controller.profile.action.TRACK_EVENT: extras hold a
+     * MediaMetadata (title, artist, album, duration) and/or a PlaybackState.
+     * Keys differ between Android versions, so the extras are matched by type.
+     */
+    private fun onTrackEvent(intent: Intent) {
+        val extras = intent.extras ?: return
+        if (com.drivedeck.launcher.BuildConfig.DEBUG) {
+            for (k in extras.keySet()) {
+                val v = try { extras.get(k) } catch (e: Exception) { e }
+                android.util.Log.d("DriveDeckBT", "TRACK_EVENT $k = ${v?.javaClass?.name}: " +
+                    when (v) {
+                        is MediaMetadata -> v.keySet().joinToString { key -> "$key=" + (v.getString(key) ?: v.getLong(key)) }
+                        else -> v.toString()
+                    })
+            }
+        }
+        var meta: MediaMetadata? = null
+        var state: PlaybackState? = null
+        for (key in extras.keySet()) {
+            when (val v = try { extras.get(key) } catch (e: Exception) { null }) {
+                is MediaMetadata -> meta = v
+                is PlaybackState -> state = v
+            }
+        }
+        if (meta == null && state == null) return
+        trackEventMode = true
+        meta?.let { applySysMetadata(it, fromTrackEvent = true) }
+        val wasPlaying = isPlaying
+        state?.let { applySysPlaybackState(it, fromTrackEvent = true) }
+        if (!isConnected) isConnected = true
+        if (!wasPlaying && isPlaying) onPlaybackStarted()
+        onChanged()
+    }
+
     // ------------------------------------------------------------------ BT connection state
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_TRACK_EVENT) {
+                onTrackEvent(intent)
+                return
+            }
+            if (intent?.action == ACTION_A2DP_SINK_PLAYING_STATE) {
+                if (positionEstimated) {
+                    val wasPlaying = isPlaying
+                    // BluetoothA2dpSink.STATE_PLAYING = 10, STATE_NOT_PLAYING = 11
+                    setPlayingEstimated(intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == 10)
+                    if (!wasPlaying && isPlaying) onPlaybackStarted()
+                    onChanged()
+                }
+                return
+            }
+            if (intent?.action == ACTION_TW_ELEMENT_ATTR) {
+                onVendorElementAttr(intent)
+                return
+            }
             when (intent?.action) {
                 BluetoothAdapter.ACTION_STATE_CHANGED,
                 BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED,
@@ -329,6 +536,7 @@ class BluetoothMusicController(
 
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+            if (com.drivedeck.launcher.BuildConfig.DEBUG) android.util.Log.d("DriveDeckBT", "profile $profile connected: ${proxy.javaClass.name}")
             if (profile == PROFILE_A2DP_SINK) a2dpSinkProxy = proxy
             if (profile == PROFILE_AVRCP_CONTROLLER) avrcpProxy = proxy
             refreshConnectionState()
@@ -341,6 +549,7 @@ class BluetoothMusicController(
     }
 
     private fun requestProfileProxies() {
+        if (com.drivedeck.launcher.BuildConfig.DEBUG) android.util.Log.d("DriveDeckBT", "requestProfileProxies adapter=$bluetoothAdapter enabled=${bluetoothAdapter?.isEnabled} perm=${hasBluetoothPermission()}")
         val adapter = bluetoothAdapter ?: return
         if (!hasBluetoothPermission() || !adapter.isEnabled) return
         try {
@@ -377,6 +586,7 @@ class BluetoothMusicController(
             if (proxyDevice != null) {
                 connected = true
                 name = proxyDevice.name
+                connectedAddress = proxyDevice.address
             } else {
                 val sinkState = try {
                     adapter.getProfileConnectionState(PROFILE_A2DP_SINK)
@@ -398,6 +608,7 @@ class BluetoothMusicController(
         } catch (_: SecurityException) {
         }
         updateConnection(connected, name)
+        if (connected) restoreLastSong()
     }
 
     private fun updateConnection(connected: Boolean, name: String?) {
@@ -406,6 +617,8 @@ class BluetoothMusicController(
         deviceName = name
         if (!connected && activeSysController == null && browserController == null) {
             clearTrackState()
+            trackEventMode = false
+            positionEstimated = false
         }
         if (changed) onChanged()
     }
@@ -490,7 +703,7 @@ class BluetoothMusicController(
         watchSysCandidates(candidates, chosen)
 
         if (chosen?.sessionToken == activeSysController?.sessionToken) {
-            if (chosen != null) {
+            if (chosen != null && !trackEventMode) {
                 val wasPlaying = isPlaying
                 applySysMetadata(chosen.metadata, chosen.queue, chosen.playbackState)
                 applySysPlaybackState(chosen.playbackState)
@@ -717,7 +930,9 @@ class BluetoothMusicController(
         metadata: MediaMetadata?,
         queue: List<MediaSession.QueueItem>? = null,
         state: PlaybackState? = null,
+        fromTrackEvent: Boolean = false,
     ) {
+        if (trackEventMode && !fromTrackEvent) return // AVRCP track events own the song info
         val activeId = state?.activeQueueItemId ?: MediaSession.QueueItem.UNKNOWN_ID.toLong()
         val queueItem = queue?.firstOrNull { it.queueId == activeId } ?: queue?.firstOrNull()
         val queueDesc = queueItem?.description
@@ -763,6 +978,7 @@ class BluetoothMusicController(
         queue: List<MediaSessionCompat.QueueItem>? = null,
         state: PlaybackStateCompat? = null,
     ) {
+        if (trackEventMode) return // AVRCP track events own the song info
         val activeId = state?.activeQueueItemId ?: MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()
         val queueItem = queue?.firstOrNull { it.queueId == activeId } ?: queue?.firstOrNull()
         val queueDesc = queueItem?.description
@@ -804,11 +1020,8 @@ class BluetoothMusicController(
     }
 
     private fun updateTrackAndArt(title: String, artist: String, album: String, rawArt: Bitmap?) {
-        if (title.isBlank() && artist.isBlank()) {
-            currentTrack = null
-            currentArt = null
-            return
-        }
+        // Empty metadata (common from AVRCP sessions) must not wipe a known song.
+        if (title.isBlank() && artist.isBlank()) return
         val id = stableTrackId(title, artist, album)
         currentTrack = TrackInfo(
             id = id,
@@ -820,7 +1033,12 @@ class BluetoothMusicController(
         currentArt = rawArt?.let(::scaleArt)
     }
 
-    private fun applySysPlaybackState(state: PlaybackState?) {
+    private fun applySysPlaybackState(state: PlaybackState?, fromTrackEvent: Boolean = false) {
+        if (trackEventMode && !fromTrackEvent) return // the empty AVRCP session reports a stale state
+        if (positionEstimated && state != null && state.position < 0) {
+            // No real position and a stale play flag: the audio-activity poll decides.
+            return
+        }
         if (state == null) {
             isPlaying = false
             return
@@ -832,6 +1050,7 @@ class BluetoothMusicController(
     }
 
     private fun applyCompatPlaybackState(state: PlaybackStateCompat?) {
+        if (trackEventMode) return // the empty AVRCP session reports a stale state
         if (state == null) {
             isPlaying = false
             return
@@ -892,6 +1111,13 @@ class BluetoothMusicController(
         private const val ACTION_AVRCP_CONTROLLER_STATE_CHANGED =
             "android.bluetooth.avrcp-controller.profile.action.CONNECTION_STATE_CHANGED"
         private const val MAX_ART_PX = 256
+        /** Topway (TW) units: custom broadcast with the phone's song attributes. */
+        private const val ACTION_TW_ELEMENT_ATTR = "com.android.getelementattrrsp"
+        private const val ACTION_A2DP_SINK_PLAYING_STATE =
+            "android.bluetooth.a2dp-sink.profile.action.PLAYING_STATE_CHANGED"
+        /** Hidden AOSP action (AvrcpControllerService.ACTION_TRACK_EVENT), sent with BLUETOOTH permission. */
+        private const val ACTION_TRACK_EVENT =
+            "android.bluetooth.avrcp-controller.profile.action.TRACK_EVENT"
 
         private val BT_BROWSER_COMPONENTS = listOf(
             ComponentName(

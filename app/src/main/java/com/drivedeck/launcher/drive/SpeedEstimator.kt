@@ -12,7 +12,9 @@ import kotlin.math.sqrt
  * Rules:
  *  - Use the receiver's Doppler speed when available, else distance / time
  *    between consecutive fixes.
- *  - Exponential smoothing, alpha = 0.35.
+ *  - Exponential smoothing: alpha 0.8 for the receiver's Doppler speed (already
+ *    accurate, so the number keeps up with the car within ~1 s), 0.35 for
+ *    speeds derived from position jumps (much noisier).
  *  - Below 2 km/h show 0 (removes parked jitter). With a poor fix
  *    (accuracy worse than 25 m) anything under 6 km/h counts as parked.
  *  - No fix for 3 s → GPS "lost", but the last speed is HELD (shown dimmed)
@@ -21,6 +23,7 @@ import kotlin.math.sqrt
  */
 class SpeedEstimator(
     private val alpha: Float = 0.35f,
+    private val dopplerAlpha: Float = 0.8f,
     private val zeroBelowKmh: Float = 2f,
     private val staleAfterMs: Long = 3_000L,
     private val holdUntilMs: Long = 10_000L,
@@ -59,6 +62,7 @@ class SpeedEstimator(
 
         val distanceM = if (first) 0.0 else distanceMeters(lastLat, lastLon, lat, lon)
 
+        val doppler = speedMps != null && speedMps >= 0f
         val rawKmh: Float? = when {
             // Poor fix (indoors, parked under a roof): low Doppler speeds are noise.
             speedMps != null && speedMps >= 0f && accuracyM != null &&
@@ -73,7 +77,8 @@ class SpeedEstimator(
 
         if (rawKmh != null && rawKmh <= MAX_PLAUSIBLE_KMH) {
             // The first real sample seeds the filter instead of blending with 0.
-            smoothed = if (!hasSample) rawKmh else alpha * rawKmh + (1f - alpha) * smoothed
+            val a = if (doppler) dopplerAlpha else alpha
+            smoothed = if (!hasSample) rawKmh else a * rawKmh + (1f - a) * smoothed
             hasSample = true
         }
 

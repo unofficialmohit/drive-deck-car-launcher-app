@@ -37,6 +37,11 @@ class FullScreenOverlay(private val host: FrameLayout) {
             maxDigitsPx = Float.MAX_VALUE // as big as the arc allows
         }
         heading = v.findViewById(R.id.full_heading)
+        v.findViewById<TextClock>(R.id.full_speed_clock).apply {
+            val pattern = if (com.drivedeck.launcher.settings.SettingsRepository.get(context).current.use24h) "HH:mm" else "h:mm a"
+            format12Hour = pattern
+            format24Hour = pattern
+        }
         gps = v.findViewById(R.id.full_gps)
     }
 

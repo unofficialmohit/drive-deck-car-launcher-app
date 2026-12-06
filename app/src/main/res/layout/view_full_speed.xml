@@ -23,6 +23,17 @@
         android:fontFeatureSettings="tnum"
         android:textSize="16sp" />
 
+    <TextClock
+        android:id="@+id/full_speed_clock"
+        style="@style/Deck.Text.Label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_margin="@dimen/stage_padding"
+        android:fontFeatureSettings="tnum"
+        android:textColor="@color/text_primary"
+        android:textSize="16sp" />
+
     <TextView
         android:id="@+id/full_gps"
         style="@style/Deck.Text.Label.Muted"

@@ -1,5 +1,6 @@
 package com.drivedeck.launcher.stage
 
+import com.drivedeck.launcher.ui.HoldSeek
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -56,6 +57,10 @@ class MusicStage(
     private var list: RecyclerView? = null
     private var sourcePicker: SegmentedView? = null
     private var listLabel: TextView? = null
+    private var side: View? = null
+    private var divider: View? = null
+    private var listToggle: ImageButton? = null
+    private var btStatus: TextView? = null
     private var count: TextView? = null
     private var empty: View? = null
     private var emptyText: TextView? = null
@@ -104,6 +109,16 @@ class MusicStage(
             }
         }
         listLabel = v.findViewById(R.id.music_list_label)
+        side = v.findViewById(R.id.music_side)
+        divider = v.findViewById(R.id.music_divider)
+        btStatus = v.findViewById(R.id.music_bt_status)
+        listToggle = v.findViewById<ImageButton>(R.id.music_list_toggle).apply {
+            setOnClickListener {
+                listOpen = !listOpen
+                renderRightPanel(lastState, lastLibrary)
+                if (listOpen) scrollToCurrent()
+            }
+        }
         count = v.findViewById(R.id.music_count)
         empty = v.findViewById(R.id.music_empty)
         emptyText = v.findViewById(R.id.music_empty_text)
@@ -117,8 +132,8 @@ class MusicStage(
             onRelease = { sec -> controls()?.seekTo(sec * 1000L) }
         }
         play = v.findViewById<ImageButton>(R.id.music_play).apply { setOnClickListener { controls()?.playPause() } }
-        v.findViewById<View>(R.id.music_prev).setOnClickListener { controls()?.previous() }
-        v.findViewById<View>(R.id.music_next).setOnClickListener { controls()?.next() }
+        HoldSeek.attach(v.findViewById(R.id.music_prev), -HoldSeek.STEP_MS, { controls()?.previous() }) { controls()?.seekBy(it) }
+        HoldSeek.attach(v.findViewById(R.id.music_next), HoldSeek.STEP_MS, { controls()?.next() }) { controls()?.seekBy(it) }
         shuffle = v.findViewById<ImageButton>(R.id.music_shuffle).apply { setOnClickListener { controls()?.toggleShuffle() } }
         repeat = v.findViewById<ImageButton>(R.id.music_repeat).apply { setOnClickListener { controls()?.cycleRepeat() } }
 
@@ -146,6 +161,7 @@ class MusicStage(
         list?.adapter = null
         art = null; title = null; artist = null; seek = null; elapsed = null; total = null
         play = null; shuffle = null; repeat = null; list = null; sourcePicker = null; listLabel = null; count = null
+        side = null; divider = null; listToggle = null; btStatus = null
         empty = null; emptyText = null; emptyAction = null; adapter = null
         shownPlayIcon = 0
         shownTrack = UNSET_TRACK
@@ -212,6 +228,15 @@ class MusicStage(
 
         val durSec = state.durationMs / 1000
         val posSec = state.positionMs / 1000
+        // Bluetooth without a known length (e.g. Topway units): hide the whole
+        // progress row. An app-side clock would keep counting when the phone pauses.
+        val noLength = state.audioSource == AudioSource.BLUETOOTH && state.durationMs <= 0L
+        val barVis = if (noLength) View.INVISIBLE else View.VISIBLE
+        if (seek?.visibility != barVis) {
+            seek?.visibility = barVis
+            total?.visibility = barVis
+            elapsed?.visibility = barVis
+        }
         seek?.max = durSec.toInt().coerceAtLeast(1)
         seek?.setValue(posSec.toInt())
         if (seek?.isDragging != true) showElapsed(posSec)
@@ -262,8 +287,28 @@ class MusicStage(
                     emptyAction?.visibility = View.GONE
                 }
             }
+            // Bluetooth: no list. The side panel only appears when something needs
+            // fixing; otherwise a small status line sits under the song.
+            val problem = !state.btHasPermission || !state.btConnected || state.btNeedsNotificationAccess
+            setSide(problem)
+            listToggle?.visibility = View.GONE
+            btStatus?.visibility = if (problem) View.GONE else View.VISIBLE
+            btStatus?.text = if (!state.btDeviceName.isNullOrBlank()) {
+                ctx.getString(R.string.music_bt_status, state.btDeviceName)
+            } else {
+                ctx.getString(R.string.music_bt_status_plain)
+            }
             return
         }
+
+        // Local: list hidden until the list button is pressed.
+        btStatus?.visibility = View.GONE
+        listToggle?.visibility = View.VISIBLE
+        listToggle?.contentDescription = ctx.getString(if (listOpen) R.string.music_hide_list else R.string.music_show_list)
+        listToggle?.imageTintList = android.content.res.ColorStateList.valueOf(
+            if (listOpen) accent else ContextCompat.getColor(ctx, R.color.text_primary),
+        )
+        setSide(listOpen)
 
         listLabel?.setText(R.string.music_library)
         count?.text = if (lib.status == LibraryState.Status.READY) {
@@ -285,6 +330,14 @@ class MusicStage(
             emptyAction?.setOnClickListener {
                 if (lib.status == LibraryState.Status.NO_PERMISSION) onAllowAccess() else controls()?.rescan()
             }
+        }
+    }
+
+    private fun setSide(show: Boolean) {
+        val vis = if (show) View.VISIBLE else View.GONE
+        if (side?.visibility != vis) {
+            side?.visibility = vis
+            divider?.visibility = vis
         }
     }
 
@@ -381,6 +434,9 @@ class MusicStage(
     }
 
     companion object {
+        /** Song list open/closed; kept while the app runs. */
+        private var listOpen = false
+
         private val UNSET_TRACK = TrackInfo(Long.MIN_VALUE, "", "", "", Long.MIN_VALUE)
 
         fun formatTime(totalSec: Long): String {

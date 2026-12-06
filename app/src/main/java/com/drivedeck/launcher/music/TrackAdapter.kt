@@ -18,7 +18,8 @@ class TrackAdapter(
     class Holder(view: View) : RecyclerView.ViewHolder(view) {
         val title: TextView = view.findViewById(R.id.track_title)
         val artist: TextView = view.findViewById(R.id.track_artist)
-        var id = -1L
+        /** Long.MIN_VALUE = unbound. USB/SD songs have negative ids, so "-1" can't mean "none". */
+        var id = Long.MIN_VALUE
     }
 
     private var tracks: List<Track> = emptyList()
@@ -64,7 +65,7 @@ class TrackAdapter(
         Fonts.applyTo(v)
         if (primary == 0) primary = ContextCompat.getColor(parent.context, R.color.text_primary)
         val holder = Holder(v)
-        v.setOnClickListener { if (holder.id >= 0) onClick(holder.id) }
+        v.setOnClickListener { if (holder.id != Long.MIN_VALUE) onClick(holder.id) }
         return holder
     }
 

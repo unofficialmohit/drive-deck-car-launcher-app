@@ -21,11 +21,11 @@ class SpeedEstimatorTest {
         assertEquals(GpsStatus.FIXED, e.status(1_000))
     }
 
-    @Test fun smoothingUsesAlpha035() {
+    @Test fun dopplerSmoothingIsLight() {
         val e = SpeedEstimator()
         e.onFix(1_000, 0.0, 0.0, 0f, null, 5f)
         e.onFix(2_000, 0.0, 0.0, 100f / 3.6f, null, 5f) // raw 100 km/h
-        assertEquals(35f, e.speedKmh(2_000)!!, 0.01f)
+        assertEquals(80f, e.speedKmh(2_000)!!, 0.01f) // alpha 0.8: keeps up within ~1 s
     }
 
     @Test fun jitterBelow2KmhShowsZero() {

@@ -334,6 +334,9 @@ class MusicController(
         notifyChanged()
     }
 
+    /** Audio session of the local player (0 = none yet); used for the speed boost. */
+    val audioSessionId: Int get() = try { player?.audioSessionId ?: 0 } catch (e: Exception) { 0 }
+
     fun positionMs(): Long {
         val p = player ?: return pendingSeekMs
         return if (prepared) p.currentPosition.toLong() else pendingSeekMs

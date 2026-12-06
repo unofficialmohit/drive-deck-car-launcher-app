@@ -22,6 +22,8 @@ data class Settings(
     val speedVolume: Boolean = false,
     val sensitivity: SpeedVolumeLogic.Sensitivity = SpeedVolumeLogic.Sensitivity.MEDIUM,
     val maxBoost: Int = 3,
+    // Percent added to GPS speed so it matches the car's speedometer (they read high).
+    val speedCorrection: Int = 0,
     // Maps
     val mapsWifiOnly: Boolean = false,
     // Bluetooth: false hides every Bluetooth control and stops listening to phones.
@@ -35,13 +37,15 @@ data class Settings(
         val t2 = snap(threshold2).coerceIn(t1 + MIN_GAP, MAX_THRESHOLD - MIN_GAP)
         val t3 = snap(threshold3).coerceIn(t2 + MIN_GAP, MAX_THRESHOLD)
         val boost = maxBoost.coerceIn(1, SpeedVolumeLogic.MAX_BOOST)
+        val corr = speedCorrection.coerceIn(0, MAX_SPEED_CORRECTION)
         val favs = favouriteApps.filter { it.isNotBlank() }.distinct().take(MAX_FAVOURITES)
-        return if (t1 == threshold1 && t2 == threshold2 && t3 == threshold3 && boost == maxBoost && favs == favouriteApps) this
-        else copy(threshold1 = t1, threshold2 = t2, threshold3 = t3, maxBoost = boost, favouriteApps = favs)
+        return if (t1 == threshold1 && t2 == threshold2 && t3 == threshold3 && boost == maxBoost && favs == favouriteApps && corr == speedCorrection) this
+        else copy(threshold1 = t1, threshold2 = t2, threshold3 = t3, maxBoost = boost, favouriteApps = favs, speedCorrection = corr)
     }
 
     companion object {
         const val MIN_THRESHOLD = 10
+        const val MAX_SPEED_CORRECTION = 15
         const val MAX_THRESHOLD = 200
         const val MIN_GAP = 10
         const val STEP = 5
@@ -88,6 +92,7 @@ class SettingsRepository private constructor(context: Context) {
             sensitivity = SpeedVolumeLogic.Sensitivity.values()
                 .getOrElse(prefs.getInt(K_SENSITIVITY, d.sensitivity.ordinal)) { d.sensitivity },
             maxBoost = prefs.getInt(K_MAX_BOOST, d.maxBoost),
+            speedCorrection = prefs.getInt(K_SPEED_CORR, d.speedCorrection),
             mapsWifiOnly = prefs.getBoolean(K_MAPS_WIFI, d.mapsWifiOnly),
             bluetoothMusic = prefs.getBoolean(K_BT_MUSIC, d.bluetoothMusic),
             favouriteApps = prefs.getString(K_FAVS, "").orEmpty().split('\n').filter { it.isNotBlank() },
@@ -106,6 +111,7 @@ class SettingsRepository private constructor(context: Context) {
             .putBoolean(K_SPEED_VOLUME, s.speedVolume)
             .putInt(K_SENSITIVITY, s.sensitivity.ordinal)
             .putInt(K_MAX_BOOST, s.maxBoost)
+            .putInt(K_SPEED_CORR, s.speedCorrection)
             .putBoolean(K_MAPS_WIFI, s.mapsWifiOnly)
             .putBoolean(K_BT_MUSIC, s.bluetoothMusic)
             .putString(K_FAVS, s.favouriteApps.joinToString("\n"))
@@ -124,6 +130,7 @@ class SettingsRepository private constructor(context: Context) {
         private const val K_SPEED_VOLUME = "speed_volume"
         private const val K_SENSITIVITY = "volume_sensitivity"
         private const val K_MAX_BOOST = "volume_max_boost"
+        private const val K_SPEED_CORR = "speed_correction"
         private const val K_MAPS_WIFI = "maps_wifi_only"
         private const val K_BT_MUSIC = "bluetooth_music"
         private const val K_FAVS = "favourite_apps"

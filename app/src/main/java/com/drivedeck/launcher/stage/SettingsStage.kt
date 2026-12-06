@@ -38,6 +38,11 @@ class SettingsStage(
     private val accent: () -> Int,
     private val openFavourites: () -> Unit,
 ) : Stage(StageId.SETTINGS) {
+    private companion object {
+        /** Sections expanded; all start closed. */
+        val openSections = mutableSetOf<Int>()
+    }
+
 
     private var root: View? = null
     private var colorBar: SpeedColorBarView? = null
@@ -56,7 +61,7 @@ class SettingsStage(
         val ctx = v.context
         val s = repo.current
 
-        header(v, R.id.header_display, R.string.set_display)
+        header(v, R.id.header_display, R.id.body_display, R.string.set_display)
 
         // --- Favourite apps on Home (opens the picker)
         valueRow(
@@ -67,9 +72,9 @@ class SettingsStage(
             setBackgroundResource(R.drawable.bg_row)
             setOnClickListener { openFavourites() }
         }
-        header(v, R.id.header_audio, R.string.set_audio)
-        header(v, R.id.header_maps, R.string.set_maps)
-        header(v, R.id.header_about, R.string.set_about)
+        header(v, R.id.header_audio, R.id.body_audio, R.string.set_audio)
+        header(v, R.id.header_maps, R.id.body_maps, R.string.set_maps)
+        header(v, R.id.header_about, R.id.body_about, R.string.set_about)
 
         // --- Speed colours
         val colorsToggle = toggleRow(v, R.id.set_speed_colors, R.string.set_speed_colors, R.string.set_speed_colors_sub, s.speedColors) { on ->
@@ -140,6 +145,27 @@ class SettingsStage(
             s.sensitivity.ordinal,
         ) { i -> repo.update { it.copy(sensitivity = SpeedVolumeLogic.Sensitivity.values()[i]) } }
         sensitivity = v.findViewById<View>(R.id.set_sensitivity).findViewById(R.id.row_segmented)
+        // --- Speedometer match: GPS is true speed; car speedometers read 5–10% high.
+        val corrRow = v.findViewById<View>(R.id.set_speed_corr)
+        corrRow.findViewById<View>(R.id.slider_swatch_from).visibility = View.GONE
+        corrRow.findViewById<View>(R.id.slider_swatch_to).visibility = View.GONE
+        corrRow.findViewById<TextView>(R.id.slider_title).apply {
+            setText(R.string.set_speed_corr)
+            (layoutParams as ViewGroup.MarginLayoutParams).marginStart = 0
+        }
+        val corrValue = corrRow.findViewById<TextView>(R.id.slider_value)
+        corrValue.text = ctx.getString(R.string.set_speed_corr_value, s.speedCorrection)
+        corrRow.findViewById<SliderView>(R.id.slider).apply {
+            min = 0
+            max = Settings.MAX_SPEED_CORRECTION
+            step = 1
+            setValue(s.speedCorrection)
+            onChange = { value ->
+                repo.update { it.copy(speedCorrection = value) }
+                corrValue.text = ctx.getString(R.string.set_speed_corr_value, value)
+            }
+        }
+
         val boostRow = v.findViewById<View>(R.id.set_max_boost)
         boostRow.findViewById<View>(R.id.slider_swatch_from).visibility = View.GONE
         boostRow.findViewById<View>(R.id.slider_swatch_to).visibility = View.GONE
@@ -265,8 +291,23 @@ class SettingsStage(
 
     // ------------------------------------------------------------------ rows
 
-    private fun header(root: View, id: Int, title: Int) {
-        root.findViewById<View>(id).findViewById<TextView>(R.id.header_title).setText(title)
+    /** Accordion section: tapping the header shows/hides [bodyId]. State survives stage switches. */
+    private fun header(root: View, id: Int, bodyId: Int, title: Int) {
+        val h = root.findViewById<View>(id)
+        val body = root.findViewById<View>(bodyId)
+        val chevron = h.findViewById<View>(R.id.header_chevron)
+        h.findViewById<TextView>(R.id.header_title).setText(title)
+        fun show(open: Boolean, animate: Boolean) {
+            body.visibility = if (open) View.VISIBLE else View.GONE
+            val r = if (open) 180f else 0f
+            if (animate) chevron.animate().rotation(r).setDuration(150).start() else chevron.rotation = r
+        }
+        show(id in openSections, animate = false)
+        h.setOnClickListener {
+            val open = id !in openSections
+            if (open) openSections.add(id) else openSections.remove(id)
+            show(open, animate = true)
+        }
     }
 
     private fun toggleRow(root: View, id: Int, title: Int, sub: Int, checked: Boolean, onChange: (Boolean) -> Unit): ToggleView {

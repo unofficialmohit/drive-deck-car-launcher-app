@@ -100,6 +100,14 @@ class SpeedVolumeLogic(
         return d
     }
 
+    /** Forget everything (e.g. after switching from the real stream to software gain). */
+    fun reset() {
+        base = null
+        lastSet = null
+        boostLevel = 0
+        lastStepMs = Long.MIN_VALUE / 2
+    }
+
     private fun disable(currentVolume: Int): Int? {
         val b = base ?: return null
         val s = lastSet

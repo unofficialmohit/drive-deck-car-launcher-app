@@ -103,6 +103,7 @@ class DriveService : Service() {
         ).apply {
             onBeforeMediaKeyDispatch = { music.setRedirectActive(true) }
         }
+        btMusic.isLocalPlaying = { music.isPlaying }
         music.transportRedirect = object : MusicController.TransportRedirect {
             override val active get() = audioSource == AudioSource.BLUETOOTH
             override fun play() = btMusic.play()
@@ -124,6 +125,11 @@ class DriveService : Service() {
         }
         binder = DriveBinder(mutableState.asStateFlow(), mutableLibrary.asStateFlow(), controls)
         createChannel()
+        if (com.drivedeck.launcher.BuildConfig.DEBUG) {
+            ContextCompat.registerReceiver(
+                this, debugSpeedReceiver, IntentFilter("com.drivedeck.debug.SPEED"), ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
         ContextCompat.registerReceiver(
             this, screenReceiver,
             IntentFilter().apply {
@@ -170,7 +176,9 @@ class DriveService : Service() {
         MediaButtonReceiver.handleIntent(music.session, intent)
         if (btEnabled) btMusic.refresh()
         startGps()
-        if (mutableLibrary.value.tracks.isEmpty()) scanLibrary()
+        // Rescan if the library is empty or a USB stick / SD card appeared or went away.
+        val roots = MusicLibrary.rootsSignature()
+        if (mutableLibrary.value.tracks.isEmpty() || roots != scannedRoots) scanLibrary()
         return START_STICKY
     }
 
@@ -182,6 +190,7 @@ class DriveService : Service() {
         } catch (e: IllegalArgumentException) {
             // not registered
         }
+        if (storageReceiverRegistered) runCatching { unregisterReceiver(storageReceiver) }
         stopGps()
         ticker?.cancel()
         try {
@@ -190,6 +199,7 @@ class DriveService : Service() {
             // not registered
         }
         music.release()
+        speedVolume.release()
         btMusic.release()
         scope.cancel()
         super.onDestroy()
@@ -216,6 +226,13 @@ class DriveService : Service() {
 
         override fun seekTo(ms: Long) =
             if (audioSource == AudioSource.BLUETOOTH) btMusic.seekTo(ms) else music.seekTo(ms)
+
+        override fun seekBy(deltaMs: Long) {
+            if (audioSource == AudioSource.BLUETOOTH) return // no position over AVRCP on this unit
+            val dur = music.durationMs()
+            if (dur <= 0) return
+            music.seekTo((music.positionMs() + deltaMs).coerceIn(0, dur - 1000))
+        }
 
         override fun playTrack(id: Long) {
             if (audioSource != AudioSource.LOCAL) {
@@ -252,10 +269,34 @@ class DriveService : Service() {
     }
     private var observerRegistered = false
 
+    private var scannedRoots: String? = null
+
+    /** USB / SD inserted or removed (also when it is mounted outside MediaStore). */
+    private val storageReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, intent: Intent?) {
+            scanLibrary(delayMs = RESCAN_DEBOUNCE_MS)
+        }
+    }
+    private var storageReceiverRegistered = false
+
     private fun scanLibrary(delayMs: Long = 0L) {
         if (!MusicLibrary.hasPermission(this)) {
             mutableLibrary.value = LibraryState(LibraryState.Status.NO_PERMISSION)
             return
+        }
+        if (!storageReceiverRegistered) {
+            registerReceiver(
+                storageReceiver,
+                IntentFilter().apply {
+                    addAction(Intent.ACTION_MEDIA_MOUNTED)
+                    addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+                    addAction(Intent.ACTION_MEDIA_REMOVED)
+                    addAction(Intent.ACTION_MEDIA_EJECT)
+                    addAction(Intent.ACTION_MEDIA_SCANNER_FINISHED)
+                    addDataScheme("file")
+                },
+            )
+            storageReceiverRegistered = true
         }
         if (!observerRegistered) {
             contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, mediaObserver)
@@ -267,7 +308,10 @@ class DriveService : Service() {
             if (mutableLibrary.value.tracks.isEmpty()) {
                 mutableLibrary.value = LibraryState(LibraryState.Status.SCANNING)
             }
-            val tracks = withContext(Dispatchers.IO) { MusicLibrary.scan(applicationContext) }
+            val tracks = withContext(Dispatchers.IO) {
+                scannedRoots = MusicLibrary.rootsSignature()
+                MusicLibrary.scan(applicationContext)
+            }
             mutableLibrary.value = LibraryState(LibraryState.Status.READY, tracks)
             music.setLibrary(tracks)
         }
@@ -495,9 +539,43 @@ class DriveService : Service() {
     private fun tickerNeeded() =
         activeIsPlaying() || (screenOn && (listening || settings.current.speedVolume))
 
+    /** Debug builds only: fake speed injected over adb (see debugSpeedReceiver). */
+    private var debugSpeedKmh: Float? = null
+
+    private val debugSpeedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, intent: Intent?) {
+            intent ?: return
+            if (intent.hasExtra("enable")) {
+                val on = intent.getBooleanExtra("enable", false)
+                settings.update { it.copy(speedVolume = on) }
+            }
+            debugSpeedKmh = if (intent.hasExtra("kmh")) intent.getFloatExtra("kmh", 0f).takeIf { it >= 0f } else debugSpeedKmh
+            android.util.Log.d("DriveDeckVol", "debug speed=$debugSpeedKmh enabled=${settings.current.speedVolume}")
+            ensureTicker()
+        }
+    }
+
     private fun updateVolume() {
-        val speed = estimator.speedKmh(SystemClock.elapsedRealtime())
+        val speed = debugSpeedKmh ?: correctedSpeed(SystemClock.elapsedRealtime())
+        // Software boost targets (used when the firmware pins STREAM_MUSIC):
+        // our own player, and the head unit's Bluetooth-music session if it publishes one.
+        speedVolume.sessions = buildSet {
+            music.audioSessionId.takeIf { it > 0 }?.let(::add)
+            vendorBtAudioSession()?.let(::add)
+        }
         if (speedVolume.update(speed, settings.current)) publish()
+    }
+
+    /** GPS speed scaled to match the car's speedometer (Settings → Speedometer match). */
+    private fun correctedSpeed(now: Long): Float? =
+        estimator.speedKmh(now)?.let { it * (1f + settings.current.speedCorrection / 100f) }
+
+    /** Topway units publish the Bluetooth-music audio session (their EQ uses it). */
+    private fun vendorBtAudioSession(): Int? = try {
+        val get = Class.forName("android.os.SystemProperties").getMethod("get", String::class.java, String::class.java)
+        (get.invoke(null, "sys.tw.audioSession.btmusicid", "") as String).toIntOrNull()?.takeIf { it > 0 }
+    } catch (e: Throwable) {
+        null
     }
 
     private fun publish() {
@@ -510,7 +588,7 @@ class DriveService : Service() {
         val isBt = audioSource == AudioSource.BLUETOOTH
         // StateFlow drops equal values, so an unchanged state costs nothing.
         mutableState.value = DriveState(
-            speedKmh = estimator.speedKmh(now),
+            speedKmh = correctedSpeed(now),
             speedHeld = estimator.isHeld(now),
             bearing = estimator.bearing(now),
             gpsStatus = status,

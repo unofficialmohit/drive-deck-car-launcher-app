@@ -14,8 +14,12 @@ data class Track(
     val album: String,
     val albumId: Long,
     val durationMs: Long,
+    /** Set for songs found by scanning USB/SD folders directly (not in MediaStore). */
+    val path: String? = null,
 ) {
-    val uri: Uri get() = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+    val uri: Uri
+        get() = path?.let { Uri.fromFile(java.io.File(it)) }
+            ?: ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
 
     fun info() = TrackInfo(id, title, artist, album, albumId)
 }
@@ -33,6 +37,8 @@ interface MusicControls {
     fun next()
     fun previous()
     fun seekTo(ms: Long)
+    /** Seek the current song by [deltaMs]; no-op where seeking isn't possible (Bluetooth). */
+    fun seekBy(deltaMs: Long)
     fun playTrack(id: Long)
     fun toggleShuffle()
     fun cycleRepeat()

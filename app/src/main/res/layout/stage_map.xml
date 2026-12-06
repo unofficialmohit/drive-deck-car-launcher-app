@@ -27,6 +27,22 @@
         android:paddingEnd="14dp"
         android:visibility="gone" />
 
+    <!-- Small clock, only in full-screen map (the speed panel shows it otherwise) -->
+    <TextClock
+        android:id="@+id/map_clock"
+        style="@style/Deck.Text.Label"
+        android:layout_width="wrap_content"
+        android:layout_height="32dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="14dp"
+        android:background="@drawable/bg_map_pill"
+        android:fontFeatureSettings="tnum"
+        android:gravity="center"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:textColor="@color/text_primary"
+        android:visibility="gone" />
+
     <!-- Controls (right edge) -->
     <LinearLayout
         android:id="@+id/map_controls"

@@ -7,18 +7,45 @@
     android:paddingTop="@dimen/gutter"
     android:paddingEnd="@dimen/stage_padding_settings">
 
-    <!-- ============ Now playing ============ -->
+    <!-- ============ Now playing (full width unless the list is open) ============ -->
     <LinearLayout
+        android:id="@+id/music_player"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
-        android:gravity="center_vertical"
         android:orientation="vertical"
         android:paddingStart="@dimen/row_padding"
         android:paddingEnd="@dimen/stage_padding_settings">
 
+        <!-- Source switch centred over the player (like the content below); list button at the end -->
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <com.drivedeck.launcher.ui.SegmentedView
+                android:id="@+id/music_source"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center" />
+
+            <ImageButton
+                android:id="@+id/music_list_toggle"
+                style="@style/Deck.MapButton"
+                android:layout_gravity="end|center_vertical"
+                android:contentDescription="@string/music_show_list"
+                android:src="@drawable/ic_queue" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
         <ImageView
             android:id="@+id/music_art"
+            android:layout_gravity="center_horizontal"
             android:layout_width="@dimen/music_art"
             android:layout_height="@dimen/music_art"
             android:layout_marginBottom="18dp"
@@ -34,6 +61,7 @@
 
             <TextView
                 android:id="@+id/music_title"
+                android:gravity="center"
                 style="@style/Deck.Text.Title"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -41,11 +69,21 @@
 
             <TextView
                 android:id="@+id/music_artist"
+                android:gravity="center"
                 style="@style/Deck.Text.Small"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:id="@+id/music_bt_status"
+                android:gravity="center"
+                style="@style/Deck.Text.Label.Muted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <com.drivedeck.launcher.ui.SliderView
@@ -131,28 +169,24 @@
                 android:contentDescription="@string/music_repeat"
                 android:src="@drawable/ic_repeat" />
         </LinearLayout>
+        </LinearLayout>
     </LinearLayout>
 
     <View
+        android:id="@+id/music_divider"
         android:layout_width="@dimen/hairline"
         android:layout_height="match_parent"
         android:layout_marginBottom="@dimen/gutter"
         android:background="@color/hairline" />
 
-    <!-- ============ Library ============ -->
+    <!-- ============ Library / Bluetooth notices (hidden by default) ============ -->
     <LinearLayout
+        android:id="@+id/music_side"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1.1"
         android:orientation="vertical"
         android:paddingStart="@dimen/row_padding">
-
-        <com.drivedeck.launcher.ui.SegmentedView
-            android:id="@+id/music_source"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="6dp" />
 
         <LinearLayout
             android:layout_width="match_parent"
