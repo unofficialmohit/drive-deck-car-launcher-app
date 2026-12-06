@@ -208,6 +208,7 @@
 
     <!-- Apps -->
     <string name="apps_title">Apps</string>
+    <string name="apps_loading">Loading apps…</string>
     <plurals name="apps_count">
         <item quantity="one">%d app · hold for app info</item>
         <item quantity="other">%d apps · hold for app info</item>

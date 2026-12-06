@@ -22,7 +22,7 @@
     <dimen name="text_small">14sp</dimen>
     <dimen name="text_label">12sp</dimen>
 
-    <dimen name="tile_height">136dp</dimen>
+    <dimen name="tile_height">160dp</dimen>
     <dimen name="tile_gap">12dp</dimen>
     <dimen name="tile_icon">30dp</dimen>
     <dimen name="road_strip_height">110dp</dimen>

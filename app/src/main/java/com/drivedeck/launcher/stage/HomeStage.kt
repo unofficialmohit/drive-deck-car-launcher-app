@@ -25,6 +25,7 @@ import com.drivedeck.launcher.drive.DriveState
 class HomeStage(
     private val use24h: Boolean,
     private val navigate: (StageId) -> Unit,
+    private val openMusic: () -> Unit,
     private val openBluetooth: () -> Unit,
     private val openClock: () -> Unit,
     parentScope: CoroutineScope,
@@ -57,7 +58,8 @@ class HomeStage(
         }
         root.findViewById<View>(R.id.home_date).setOnClickListener { openClock() }
         bindTile(root, R.id.tile_map, R.drawable.ic_map, R.string.tile_map, R.string.tile_map_sub, StageId.MAP)
-        bindTile(root, R.id.tile_music, R.drawable.ic_music, R.string.tile_music, R.string.tile_music_sub, StageId.MUSIC)
+        bindTile(root, R.id.tile_music, R.drawable.ic_music, R.string.tile_music, R.string.tile_music_sub, null)
+        root.findViewById<View>(R.id.tile_music).setOnClickListener { openMusic() }
         bindTile(root, R.id.tile_bluetooth, R.drawable.ic_bluetooth, R.string.tile_bluetooth, R.string.tile_bt_off, null)
         btTile = root.findViewById<View>(R.id.tile_bluetooth).apply {
             setOnClickListener { openBluetooth() }

@@ -132,11 +132,13 @@ class MainActivity : Activity() {
 
     private var bound = false
     private var collectJob: Job? = null
+    private var serviceBinder: DriveService.DriveBinder? = null
     private var controls: MusicControls? = null
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = service as? DriveService.DriveBinder ?: return
+            serviceBinder = binder
             controls = binder.controls
             collectJob?.cancel()
             collectJob = scope.launch {
@@ -146,6 +148,7 @@ class MainActivity : Activity() {
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            serviceBinder = null
             controls = null
             collectJob?.cancel()
             collectJob = null
@@ -247,7 +250,8 @@ class MainActivity : Activity() {
         StageId.HOME -> HomeStage(
             use24h = settings.use24h,
             navigate = { navigate(it, animate = true) },
-            openBluetooth = ::openBluetooth,
+            openMusic = { openMusic(AudioSource.LOCAL) },
+            openBluetooth = { openMusic(AudioSource.BLUETOOTH) },
             openClock = { fullScreen.showClock(settings.use24h) },
             parentScope = scope,
             favourites = settings.favouriteApps,
@@ -271,7 +275,7 @@ class MainActivity : Activity() {
                 lastState.track?.id == cachedLyricsTrackId && cachedLyrics != null,
             onOpenLyrics = ::openLyrics,
         )
-        StageId.APPS -> AppsStage(scope)
+        StageId.APPS -> AppsStage(scope, accentNow)
         StageId.SETTINGS -> SettingsStage(
             settingsRepo, scope, { navigate(StageId.OFFLINE_MAPS, animate = true) }, { accentNow },
             openFavourites = { navigate(StageId.FAVOURITES, animate = true) },
@@ -343,9 +347,10 @@ class MainActivity : Activity() {
         fullScreen.gps?.text = gpsLabel.text
     }
 
-    /** Home's Bluetooth tile: Music screen with the phone as the source. */
-    private fun openBluetooth() {
-        controls?.setAudioSource(com.drivedeck.launcher.drive.AudioSource.BLUETOOTH)
+    /** Home's Music / Bluetooth tiles: open the Music screen on that sub-tab. */
+    private fun openMusic(source: AudioSource) {
+        controls?.setAudioSource(source)
+        serviceBinder?.state?.value?.let { lastState = it }
         navigate(StageId.MUSIC, animate = true)
     }
 
@@ -504,6 +509,7 @@ class MainActivity : Activity() {
             is OfflineMapsStage -> stage.onAccent(color)
             is MapStage -> stage.onAccent(color)
             is FavouritesStage -> stage.onAccent(color)
+            is AppsStage -> stage.onAccent(color)
             is TripsStage -> stage.onAccent(color)
             is com.drivedeck.launcher.stage.HomeStage -> stage.onAccent(color)
             else -> Unit
@@ -526,6 +532,7 @@ class MainActivity : Activity() {
     private fun disconnectService() {
         collectJob?.cancel()
         collectJob = null
+        serviceBinder = null
         controls = null
         if (bound) unbindService(connection)
         bound = false
@@ -718,7 +725,7 @@ class MainActivity : Activity() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (!force && now - lastBeepMs < 5_000L) return
         lastBeepMs = now
-        runCatching { (beeper ?: com.drivedeck.launcher.sound.Chime().also { beeper = it }).play() }
+        runCatching { (beeper ?: com.drivedeck.launcher.sound.Chime(this).also { beeper = it }).play() }
     }
 
     private fun render(state: DriveState) {
