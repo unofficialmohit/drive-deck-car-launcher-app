@@ -59,11 +59,32 @@
             </LinearLayout>
 
             <!-- Hero: glow + arc gauge + digits + unit -->
-            <com.drivedeck.launcher.ui.SpeedGaugeView
-                android:id="@+id/speed_gauge"
+            <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="1" />
+                android:layout_weight="1">
+
+                <!-- Speed limit: red glow flashes behind the gauge -->
+                <View
+                    android:id="@+id/limit_glow"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:alpha="0"
+                    android:background="@drawable/bg_limit_glow"
+                    android:importantForAccessibility="no" />
+
+                <com.drivedeck.launcher.ui.SpeedGaugeView
+                    android:id="@+id/speed_gauge"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+
+                <include
+                    android:id="@+id/limit_text"
+                    layout="@layout/view_limit_banner"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|center_horizontal" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/heading"

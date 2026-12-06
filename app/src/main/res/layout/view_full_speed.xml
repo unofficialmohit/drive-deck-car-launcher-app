@@ -5,6 +5,14 @@
     android:layout_height="match_parent"
     android:background="@color/background">
 
+    <View
+        android:id="@+id/full_limit_glow"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:background="@drawable/bg_limit_glow"
+        android:importantForAccessibility="no" />
+
     <com.drivedeck.launcher.ui.SpeedGaugeView
         android:id="@+id/full_gauge"
         android:layout_width="match_parent"
@@ -12,6 +20,14 @@
         android:layout_marginTop="64dp"
         android:layout_marginBottom="72dp"
         android:importantForAccessibility="no" />
+
+    <include
+        android:id="@+id/full_limit_text"
+        layout="@layout/view_limit_banner"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="64dp" />
 
     <TextView
         android:id="@+id/full_heading"

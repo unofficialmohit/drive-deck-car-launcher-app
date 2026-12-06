@@ -166,6 +166,26 @@
                 android:id="@+id/set_speed_corr"
                 layout="@layout/view_setting_slider" />
 
+            <!-- Speed limit warning: flash (and optionally beep) above a set speed -->
+            <include
+                android:id="@+id/set_limit"
+                layout="@layout/view_setting_toggle" />
+
+            <LinearLayout
+                android:id="@+id/limit_block"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <include
+                    android:id="@+id/set_limit_kmh"
+                    layout="@layout/view_setting_slider" />
+
+                <include
+                    android:id="@+id/set_limit_beep"
+                    layout="@layout/view_setting_toggle" />
+            </LinearLayout>
+
             <include
                 android:id="@+id/set_units"
                 layout="@layout/view_setting_segmented" />

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Red warning glow over the speedometer (speed limit); faded in/out in code. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:centerColor="#26FF3B4E"
+        android:endColor="#00FF3B4E"
+        android:gradientRadius="60%p"
+        android:startColor="#80FF3B4E"
+        android:type="radial" />
+    <corners android:radius="@dimen/corner_panel" />
+</shape>

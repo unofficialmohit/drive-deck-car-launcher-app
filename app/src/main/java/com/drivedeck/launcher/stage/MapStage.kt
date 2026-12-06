@@ -72,6 +72,8 @@ class MapStage(
     private var positionLayer: PositionLayer? = null
     private var followLabel: TextView? = null
     private var recenter: ImageButton? = null
+    private var emptyAction: View? = null
+    private var accentIcons: List<ImageButton> = emptyList()
     private var controls: View? = null
 
     private val handler = Handler(Looper.getMainLooper())
@@ -101,6 +103,9 @@ class MapStage(
         v.findViewById<View>(R.id.map_zoom_in).setOnClickListener { mapView?.model?.mapViewPosition?.zoomIn() }
         v.findViewById<View>(R.id.map_zoom_out).setOnClickListener { mapView?.model?.mapViewPosition?.zoomOut() }
         v.findViewById<View>(R.id.map_empty_action).setOnClickListener { openOfflineMaps() }
+        // Follow the live (speed) accent: the "Get offline maps" pill and the map buttons.
+        emptyAction = v.findViewById(R.id.map_empty_action)
+        accentIcons = listOf(R.id.map_fullscreen, R.id.map_zoom_in, R.id.map_zoom_out).map { v.findViewById(it) }
 
         controls?.visibility = View.INVISIBLE
         onAccent(accent)
@@ -218,6 +223,8 @@ class MapStage(
     }
 
     override fun onDestroyView() {
+        emptyAction = null
+        accentIcons = emptyList()
         stageJob.cancel()
         handler.removeCallbacks(ticker)
         saveCamera()
@@ -254,6 +261,8 @@ class MapStage(
     fun onAccent(color: Int) {
         accent = color
         positionLayer?.setAccent(color)
+        emptyAction?.backgroundTintList = ColorStateList.valueOf(color)
+        accentIcons.forEach { it.imageTintList = ColorStateList.valueOf(color) }
         recenter?.imageTintList = ColorStateList.valueOf(if (following) color else colorSecondary)
     }
 

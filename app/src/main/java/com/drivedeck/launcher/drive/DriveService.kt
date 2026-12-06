@@ -570,7 +570,7 @@ class DriveService : Service() {
     }
 
     private fun updateVolume() {
-        val speed = debugSpeedKmh ?: correctedSpeed(SystemClock.elapsedRealtime())
+        val speed = debugSpeedKmh?.let(::matchSpeedometer) ?: correctedSpeed(SystemClock.elapsedRealtime())
         // Software boost targets (used when the firmware pins STREAM_MUSIC):
         // our own player, and the head unit's Bluetooth-music session if it publishes one.
         speedVolume.sessions = buildSet {
@@ -581,8 +581,9 @@ class DriveService : Service() {
     }
 
     /** GPS speed scaled to match the car's speedometer (Settings → Speedometer match). */
-    private fun correctedSpeed(now: Long): Float? =
-        estimator.speedKmh(now)?.let { it * (1f + settings.current.speedCorrection / 100f) }
+    private fun correctedSpeed(now: Long): Float? = estimator.speedKmh(now)?.let(::matchSpeedometer)
+
+    private fun matchSpeedometer(kmh: Float): Float = kmh * (1f + settings.current.speedCorrection / 100f)
 
     /** Topway units publish the Bluetooth-music audio session (their EQ uses it). */
     private fun vendorBtAudioSession(): Int? = try {
@@ -602,7 +603,7 @@ class DriveService : Service() {
         val isBt = audioSource == AudioSource.BLUETOOTH
         // StateFlow drops equal values, so an unchanged state costs nothing.
         mutableState.value = DriveState(
-            speedKmh = correctedSpeed(now),
+            speedKmh = debugSpeedKmh?.let(::matchSpeedometer) ?: correctedSpeed(now), // debug: mock = GPS speed
             speedHeld = estimator.isHeld(now),
             bearing = estimator.bearing(now),
             gpsStatus = status,

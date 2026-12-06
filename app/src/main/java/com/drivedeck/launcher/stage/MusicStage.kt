@@ -63,6 +63,7 @@ class MusicStage(
     private var divider: View? = null
     private var listToggle: ImageButton? = null
     private var btNotice: TextView? = null
+    private var transport: List<ImageButton> = emptyList()
     private var btStatus: TextView? = null
     private var count: TextView? = null
     private var empty: View? = null
@@ -134,6 +135,7 @@ class MusicStage(
             onRelease = { sec -> controls()?.seekTo(sec * 1000L) }
         }
         play = v.findViewById<ImageButton>(R.id.music_play).apply { setOnClickListener { controls()?.playPause() } }
+        transport = listOf(R.id.music_prev, R.id.music_next).map { v.findViewById(it) }
         HoldSeek.attach(v.findViewById(R.id.music_prev), -HoldSeek.STEP_MS, { controls()?.previous() }) { controls()?.seekBy(it) }
         HoldSeek.attach(v.findViewById(R.id.music_next), HoldSeek.STEP_MS, { controls()?.next() }) { controls()?.seekBy(it) }
         shuffle = v.findViewById<ImageButton>(R.id.music_shuffle).apply { setOnClickListener { controls()?.toggleShuffle() } }
@@ -165,7 +167,7 @@ class MusicStage(
         list?.adapter = null
         art = null; title = null; artist = null; seek = null; elapsed = null; total = null
         play = null; shuffle = null; repeat = null; list = null; sourcePicker = null; listLabel = null; count = null
-        side = null; divider = null; listToggle = null; btStatus = null; btNotice = null
+        side = null; divider = null; listToggle = null; btStatus = null; btNotice = null; transport = emptyList()
         empty = null; emptyText = null; emptyAction = null; adapter = null
         shownPlayIcon = 0
         shownTrack = UNSET_TRACK
@@ -184,6 +186,9 @@ class MusicStage(
         seek?.activeColor = color
         adapter?.setAccent(color)
         renderModes(lastState)
+        // Previous / Next and the notice button follow the live (speed) accent.
+        transport.forEach { it.imageTintList = ColorStateList.valueOf(color) }
+        emptyAction?.setTextColor(color)
         // Theme changes also land here: refresh the list button's icon colour.
         if (listToggle != null) renderRightPanel(lastState, lastLibrary)
     }

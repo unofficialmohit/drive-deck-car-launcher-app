@@ -111,6 +111,7 @@ class OfflineMapsStage(
             }
         }
         v.findViewById<View>(R.id.maps_url_go).setOnClickListener { downloadFromUrl() }
+        accentButtons = listOf(R.id.maps_import, R.id.maps_url_go).mapNotNull { v.findViewById<View>(it) as? android.widget.TextView }
 
         regions = Regions.load(ctx)
         buildRegions(inflater, v.findViewById(R.id.maps_regions))
@@ -134,6 +135,7 @@ class OfflineMapsStage(
     }
 
     override fun onDestroyView() {
+        accentButtons = emptyList()
         confirmJob?.cancel()
         root = null
         installedBox = null
@@ -148,8 +150,11 @@ class OfflineMapsStage(
         shownKeys = emptyList()
     }
 
+    private var accentButtons: List<android.widget.TextView> = emptyList()
+
     fun onAccent(color: Int) {
         accent = color
+        accentButtons.forEach { it.setTextColor(color) }
         installedBox?.let { box ->
             for (i in 0 until box.childCount) box.getChildAt(i).findViewById<ProgressLineView>(R.id.row_progress).accent = color
         }

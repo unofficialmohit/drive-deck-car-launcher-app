@@ -68,6 +68,7 @@ class HomeStage(
         loadFavourites(inflater)
         fitClock(root)
         render(lastState)
+        tileIcons = com.drivedeck.launcher.ui.TileAccent.collect(root)
         return root
     }
 
@@ -117,6 +118,7 @@ class HomeStage(
     }
 
     override fun onDestroyView() {
+        tileIcons = emptyList()
         stageJob.cancel()
         favRow = null
         btSub = null
@@ -152,6 +154,11 @@ class HomeStage(
         shownBtSub = text
         sub.text = text
     }
+
+    private var tileIcons: List<ImageView> = emptyList()
+
+    /** Live accent (speed colour when enabled) for the tile icons. */
+    fun onAccent(color: Int) = com.drivedeck.launcher.ui.TileAccent.apply(tileIcons, color)
 
     private fun bindTile(root: View, id: Int, icon: Int, title: Int, sub: Int, target: StageId?) {
         val tile = root.findViewById<View>(id)

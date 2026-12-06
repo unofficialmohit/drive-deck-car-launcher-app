@@ -24,6 +24,9 @@ data class Settings(
     val maxBoost: Int = 3,
     // Percent added to GPS speed so it matches the car's speedometer (they read high).
     val speedCorrection: Int = 0,
+    val speedLimitOn: Boolean = false,
+    val speedLimitKmh: Int = 80,
+    val speedLimitBeep: Boolean = true,
     // Maps
     val mapsWifiOnly: Boolean = false,
     // Bluetooth: false hides every Bluetooth control and stops listening to phones.
@@ -99,6 +102,9 @@ class SettingsRepository private constructor(context: Context) {
                 .getOrElse(prefs.getInt(K_SENSITIVITY, d.sensitivity.ordinal)) { d.sensitivity },
             maxBoost = prefs.getInt(K_MAX_BOOST, d.maxBoost),
             speedCorrection = prefs.getInt(K_SPEED_CORR, d.speedCorrection),
+            speedLimitOn = prefs.getBoolean(K_LIMIT_ON, d.speedLimitOn),
+            speedLimitKmh = prefs.getInt(K_LIMIT_KMH, d.speedLimitKmh),
+            speedLimitBeep = prefs.getBoolean(K_LIMIT_BEEP, d.speedLimitBeep),
             mapsWifiOnly = prefs.getBoolean(K_MAPS_WIFI, d.mapsWifiOnly),
             bluetoothMusic = prefs.getBoolean(K_BT_MUSIC, d.bluetoothMusic),
             favouriteApps = prefs.getString(K_FAVS, "").orEmpty().split('\n').filter { it.isNotBlank() },
@@ -122,6 +128,9 @@ class SettingsRepository private constructor(context: Context) {
             .putInt(K_SENSITIVITY, s.sensitivity.ordinal)
             .putInt(K_MAX_BOOST, s.maxBoost)
             .putInt(K_SPEED_CORR, s.speedCorrection)
+            .putBoolean(K_LIMIT_ON, s.speedLimitOn)
+            .putInt(K_LIMIT_KMH, s.speedLimitKmh)
+            .putBoolean(K_LIMIT_BEEP, s.speedLimitBeep)
             .putBoolean(K_MAPS_WIFI, s.mapsWifiOnly)
             .putBoolean(K_BT_MUSIC, s.bluetoothMusic)
             .putString(K_FAVS, s.favouriteApps.joinToString("\n"))
@@ -145,6 +154,9 @@ class SettingsRepository private constructor(context: Context) {
         private const val K_SENSITIVITY = "volume_sensitivity"
         private const val K_MAX_BOOST = "volume_max_boost"
         private const val K_SPEED_CORR = "speed_correction"
+        private const val K_LIMIT_ON = "speed_limit_on"
+        private const val K_LIMIT_KMH = "speed_limit_kmh"
+        private const val K_LIMIT_BEEP = "speed_limit_beep"
         private const val K_MAPS_WIFI = "maps_wifi_only"
         private const val K_BT_MUSIC = "bluetooth_music"
         private const val K_FAVS = "favourite_apps"

@@ -273,6 +273,7 @@ class MainActivity : Activity() {
         }
         renderFullSpeed(lastState)
         renderTrip()
+        if (overLimit) showLimitText(true)
     }
 
     private var tripDistance: TextView? = null
@@ -352,6 +353,7 @@ class MainActivity : Activity() {
     private fun navigate(id: StageId, animate: Boolean) {
         if (mapFullscreen && id != StageId.MAP) setMapFullscreen(false)
         stageHost.show(id, animate)
+        applyAccent(accentNow) // new screen picks up the live accent right away
         tabs.forEachIndexed { i, tab -> tab.setActive(i == id.dockIndex, animate) }
     }
 
@@ -362,6 +364,7 @@ class MainActivity : Activity() {
         settings = s
         speedGauge.unitLabel = getString(if (s.useMph) R.string.unit_mph else R.string.unit_kmh)
         if (old.useMph != s.useMph) renderTrip()
+        checkSpeedLimit(lastState.speedKmh)
         speedGauge.maxValue = if (s.useMph) 120f else 180f
         if (old.useMph != s.useMph) speedGauge.setSpeed(lastSpeedKmh?.let { Units.display(it, s.useMph) })
         roadStrip.roadEnabled = s.roadAnimation
@@ -458,6 +461,8 @@ class MainActivity : Activity() {
         fullScreen.gauge?.accent = color
         miniBoost.setTextColor(color)
         miniBoost.backgroundTintList = ColorStateList.valueOf(color)
+        // Bottom-bar player buttons follow the live (speed) accent too.
+        ColorStateList.valueOf(color).let { c -> miniButtons.forEach { it.imageTintList = c } }
         when (val stage = stageHost.currentStage) {
             is SettingsStage -> stage.onAccent(color)
             is MusicStage -> stage.onAccent(color)
@@ -465,6 +470,7 @@ class MainActivity : Activity() {
             is MapStage -> stage.onAccent(color)
             is FavouritesStage -> stage.onAccent(color)
             is TripsStage -> stage.onAccent(color)
+            is com.drivedeck.launcher.stage.HomeStage -> stage.onAccent(color)
             else -> Unit
         }
     }
@@ -497,6 +503,73 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------------ render
 
+    // ------------------------------------------------------------------ speed limit
+
+    private var overLimit = false
+    private var limitFlash: android.animation.ValueAnimator? = null
+    private var lastBeepMs = 0L
+    private var beeper: com.drivedeck.launcher.sound.Chime? = null
+
+    /**
+     * Over the user's limit: the gauge turns red and pulses quickly (and beeps on
+     * crossing, then every 5 s if enabled). 2 km/h hysteresis so it doesn't
+     * flicker right at the limit.
+     */
+    private fun checkSpeedLimit(kmh: Float?) {
+        val s = settings
+        val over = s.speedLimitOn && kmh != null &&
+            (kmh > s.speedLimitKmh || (overLimit && kmh > s.speedLimitKmh - 2))
+        if (over && !overLimit) chime(force = true)
+        if (over == overLimit) return
+        overLimit = over
+        limitFlash?.cancel()
+        limitFlash = null
+        if (over) {
+            showLimitText(true)
+            limitFlash = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 260
+                repeatCount = android.animation.ValueAnimator.INFINITE
+                repeatMode = android.animation.ValueAnimator.REVERSE
+                // Repeats every 260 ms: also drives the 5 s chime while still over
+                // the limit (the speed may not change, so render() won't run).
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationRepeat(animation: android.animation.Animator) = chime(force = false)
+                })
+                addUpdateListener {
+                    val a = it.animatedValue as Float
+                    limitGlow.alpha = a
+                    fullScreen.speedView?.findViewById<View>(R.id.full_limit_glow)?.alpha = a
+                }
+                start()
+            }
+        } else {
+            limitGlow.alpha = 0f
+            fullScreen.speedView?.findViewById<View>(R.id.full_limit_glow)?.alpha = 0f
+            showLimitText(false)
+        }
+    }
+
+    private val limitGlow: View by lazy { findViewById(R.id.limit_glow) }
+
+    /** "Speed limit reached" over the gauge (and the full-screen one when open). */
+    private val miniButtons: List<android.widget.ImageView> by lazy {
+        listOf(R.id.mini_prev, R.id.mini_play, R.id.mini_next).map { findViewById(it) }
+    }
+
+    private fun showLimitText(show: Boolean) {
+        val vis = if (show) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.limit_text).visibility = vis
+        fullScreen.speedView?.findViewById<View>(R.id.full_limit_text)?.visibility = vis
+    }
+
+    private fun chime(force: Boolean) {
+        if (!settings.speedLimitBeep) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastBeepMs < 5_000L) return
+        lastBeepMs = now
+        runCatching { (beeper ?: com.drivedeck.launcher.sound.Chime().also { beeper = it }).play() }
+    }
+
     private fun render(state: DriveState) {
         lastState = state
         lastSpeedKmh = state.speedKmh
@@ -504,6 +577,7 @@ class MainActivity : Activity() {
         speedGauge.held = state.speedHeld
         roadStrip.setSpeed(state.speedKmh)
         updateAccentTarget()
+        checkSpeedLimit(state.speedKmh)
         renderGps(state)
         renderHeading(state.bearing)
         renderMiniPlayer(state)
@@ -779,6 +853,9 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         accentAnimator?.cancel()
+        limitFlash?.cancel()
+        beeper?.release()
+        beeper = null
         stageHost.destroy()
         scope.cancel()
         super.onDestroy()

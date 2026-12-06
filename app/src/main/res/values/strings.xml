@@ -268,4 +268,10 @@
     <string name="trip_top_speed">Top speed</string>
     <string name="trip_distance_desc">Today: %1$s driven</string>
     <string name="trip_time_desc">Today: %1$s driving</string>
+    <string name="set_limit">Speed limit warning</string>
+    <string name="set_limit_sub">A red light flashes on the speedometer when you go over the limit.</string>
+    <string name="set_limit_kmh">Limit</string>
+    <string name="set_limit_beep">Beep</string>
+    <string name="set_limit_beep_sub">A soft chime when the limit is crossed, then every 5 s while over it.</string>
+    <string name="limit_reached">Speed limit reached</string>
 </resources>

@@ -192,6 +192,37 @@ class SettingsStage(
             }
         }
 
+        // --- Speed limit warning
+        val limitBlock = v.findViewById<View>(R.id.limit_block)
+        limitBlock.visibility = if (s.speedLimitOn) View.VISIBLE else View.GONE
+        toggleRow(v, R.id.set_limit, R.string.set_limit, R.string.set_limit_sub, s.speedLimitOn) { on ->
+            repo.update { it.copy(speedLimitOn = on) }
+            limitBlock.visibility = if (on) View.VISIBLE else View.GONE
+        }
+        toggleRow(v, R.id.set_limit_beep, R.string.set_limit_beep, R.string.set_limit_beep_sub, s.speedLimitBeep) { on ->
+            repo.update { it.copy(speedLimitBeep = on) }
+        }
+        val limitRow = v.findViewById<View>(R.id.set_limit_kmh)
+        limitRow.findViewById<View>(R.id.slider_swatch_from).visibility = View.GONE
+        limitRow.findViewById<View>(R.id.slider_swatch_to).visibility = View.GONE
+        limitRow.findViewById<TextView>(R.id.slider_title).apply {
+            setText(R.string.set_limit_kmh)
+            (layoutParams as ViewGroup.MarginLayoutParams).marginStart = 0
+        }
+        val limitValue = limitRow.findViewById<TextView>(R.id.slider_value)
+        fun limitText(kmh: Int) = if (repo.current.useMph) "${Math.round(kmh * 0.621371f)} mph" else "$kmh km/h"
+        limitValue.text = limitText(s.speedLimitKmh)
+        limitRow.findViewById<SliderView>(R.id.slider).apply {
+            min = 30
+            max = 160
+            step = 5
+            setValue(s.speedLimitKmh)
+            onChange = { value ->
+                repo.update { it.copy(speedLimitKmh = value) }
+                limitValue.text = limitText(value)
+            }
+        }
+
         val boostRow = v.findViewById<View>(R.id.set_max_boost)
         boostRow.findViewById<View>(R.id.slider_swatch_from).visibility = View.GONE
         boostRow.findViewById<View>(R.id.slider_swatch_to).visibility = View.GONE
@@ -229,6 +260,8 @@ class SettingsStage(
 
         refreshThresholds()
         onAccent(accent())
+        tileIcons = com.drivedeck.launcher.ui.TileAccent.collect(v)
+        onAccent(accent())
         return v
     }
 
@@ -254,6 +287,7 @@ class SettingsStage(
     }
 
     override fun onDestroyView() {
+        tileIcons = emptyList()
         audioBlock = null
         sensitivity = null
         boostSlider = null
@@ -270,7 +304,10 @@ class SettingsStage(
     }
 
     /** Toggles and the boost slider follow the live accent, like everything else. */
+    private var tileIcons: List<android.widget.ImageView> = emptyList()
+
     fun onAccent(color: Int) {
+        com.drivedeck.launcher.ui.TileAccent.apply(tileIcons, color)
         for (t in toggles) t.accent = color
         themeChecks.forEach { it.imageTintList = ColorStateList.valueOf(color) }
         boostSlider?.activeColor = color
