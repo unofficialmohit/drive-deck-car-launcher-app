@@ -26,6 +26,8 @@ import com.drivedeck.launcher.ui.Themes
 import com.drivedeck.launcher.ui.SwatchDrawable
 import com.drivedeck.launcher.ui.Fonts
 import com.drivedeck.launcher.maps.MapFiles
+import com.drivedeck.launcher.update.Updater
+import com.drivedeck.launcher.ui.ProgressLineView
 import com.drivedeck.launcher.music.MusicSort
 import com.drivedeck.launcher.volume.SpeedVolumeLogic
 import kotlinx.coroutines.CoroutineScope
@@ -45,10 +47,24 @@ class SettingsStage(
     private val accent: () -> Int,
     private val openFavourites: () -> Unit,
     private val openTrips: () -> Unit = {},
+    /** Installed plugins (for Display → Plugin order). */
+    private val plugins: () -> List<com.drivedeck.launcher.plugin.PluginInfo> = { emptyList() },
 ) : Stage(StageId.SETTINGS) {
     companion object {
         /** Header id of the section page that's open, 0 = the tile overview. Survives stage switches. */
         internal var openSection = 0
+
+        // Update check state; kept here so a download carries on across stage switches.
+        private enum class Check { IDLE, CHECKING, DONE, FAILED }
+        private var check = Check.IDLE
+        private var checkError = ""
+        private var updates: List<Updater.Update> = emptyList()
+        private val downloading = HashMap<String, Float>() // fileName → 0..1 (-1 unknown)
+
+        // About → Plugins: everything published on GitHub.
+        private var catalogCheck = Check.IDLE
+        private var catalogError = ""
+        private var catalog: List<Updater.Update> = emptyList()
     }
 
 
@@ -79,6 +95,14 @@ class SettingsStage(
             ThemeInflater.setBackground(this, R.drawable.bg_row)
             setOnClickListener { openFavourites() }
         }
+        v.findViewById<View>(R.id.set_plugin_order).apply {
+            ThemeInflater.setBackground(this, R.drawable.bg_row)
+            setOnClickListener {
+                pluginOrderOpen = !pluginOrderOpen
+                renderPluginOrder()
+            }
+        }
+        renderPluginOrder()
         sections.clear()
         section(v, R.id.tile_set_theme, R.drawable.ic_palette, R.id.header_theme, R.id.body_theme, R.string.set_theme, R.string.set_theme_sub)
         section(v, R.id.tile_set_display, R.drawable.ic_fullscreen, R.id.header_display, R.id.body_display, R.string.set_display, R.string.set_display_sub)
@@ -160,9 +184,6 @@ class SettingsStage(
         val btToggle = toggleRow(v, R.id.set_bluetooth, R.string.set_bluetooth, R.string.set_bluetooth_sub, s.bluetoothMusic) { on ->
             repo.update { it.copy(bluetoothMusic = on) }
         }
-        val lyricsToggle = toggleRow(v, R.id.set_lyrics, R.string.set_lyrics, R.string.set_lyrics_sub, s.lyricsEnabled) { on ->
-            repo.update { it.copy(lyricsEnabled = on) }
-        }
         valueRow(v, R.id.set_music_sort, R.string.set_music_sort, ctx.getString(R.string.set_music_sort_value, sortLabel(ctx, s.musicSort)))
         v.findViewById<View>(R.id.set_music_sort).apply {
             ThemeInflater.setBackground(this, R.drawable.bg_row)
@@ -200,35 +221,6 @@ class SettingsStage(
                 corrValue.text = ctx.getString(R.string.set_speed_corr_value, value)
             }
         }
-
-        val densityRow = v.findViewById<View>(R.id.set_bg_density)
-        val animateRow = v.findViewById<View>(R.id.set_bg_animate)
-        val animSpeedRow = v.findViewById<View>(R.id.set_bg_animate_speed)
-        fun refreshPatternRows() {
-            val c = repo.current
-            animSpeedRow.visibility = if (c.bgPattern && c.bgAnimate) View.VISIBLE else View.GONE
-        }
-        toggleRow(v, R.id.set_bg_animate_speed, R.string.set_bg_animate_speed, R.string.set_bg_animate_speed_sub, s.bgAnimateSpeed) { on ->
-            repo.update { it.copy(bgAnimateSpeed = on) }
-        }
-        densityRow.visibility = if (s.bgPattern) View.VISIBLE else View.GONE
-        animateRow.visibility = densityRow.visibility
-        refreshPatternRows()
-        toggleRow(v, R.id.set_bg_animate, R.string.set_bg_animate, R.string.set_bg_animate_sub, s.bgAnimate) { on ->
-            repo.update { it.copy(bgAnimate = on) }
-            refreshPatternRows()
-        }
-        toggleRow(v, R.id.set_bg_pattern, R.string.set_bg_pattern, R.string.set_bg_pattern_sub, s.bgPattern) { on ->
-            repo.update { it.copy(bgPattern = on) }
-            densityRow.visibility = if (on) View.VISIBLE else View.GONE
-            animateRow.visibility = densityRow.visibility
-            refreshPatternRows()
-        }
-        segmentedRow(
-            v, R.id.set_bg_density, R.string.set_bg_density,
-            arrayOf(ctx.getString(R.string.bg_density_light), ctx.getString(R.string.bg_density_medium), ctx.getString(R.string.bg_density_busy)),
-            s.bgDensity,
-        ) { i -> repo.update { it.copy(bgDensity = i) } }
 
         // --- Speed limit warning
         val limitBlock = v.findViewById<View>(R.id.limit_block)
@@ -289,12 +281,22 @@ class SettingsStage(
             setOnClickListener { openOfflineMaps() }
         }
 
-        toggles = arrayOf(colorsToggle, roadToggle, btToggle, lyricsToggle, volumeToggle, wifiToggle) + toggles
+        toggles = arrayOf(colorsToggle, roadToggle, btToggle, volumeToggle, wifiToggle) + toggles
         refreshAudio()
 
         // --- About
         valueRow(v, R.id.set_version, R.string.set_version, versionText(ctx))
         valueRow(v, R.id.set_memory, R.string.set_memory, "")
+        v.findViewById<View>(R.id.set_plugins).apply {
+            ThemeInflater.setBackground(this, R.drawable.bg_row)
+            setOnClickListener { loadCatalog() }
+        }
+        renderCatalog()
+        v.findViewById<View>(R.id.set_updates).apply {
+            ThemeInflater.setBackground(this, R.drawable.bg_row)
+            setOnClickListener { checkUpdates() }
+        }
+        renderUpdates()
 
         refreshThresholds()
         onAccent(accent())
@@ -308,6 +310,7 @@ class SettingsStage(
         val v = root ?: return
         valueRow(v, R.id.set_memory, R.string.set_memory, memoryText(v.context))
         val app = v.context.applicationContext
+        onPackagesChanged()
         scope.launch {
             val (used, count, free) = withContext(Dispatchers.IO) {
                 val maps = MapFiles.list(app)
@@ -325,6 +328,9 @@ class SettingsStage(
     }
 
     override fun onDestroyView() {
+        updateKeys = emptyList()
+        catalogKeys = emptyList()
+        orderIcons = emptyList()
         tileIcons = emptyList()
         audioBlock = null
         sensitivity = null
@@ -349,6 +355,7 @@ class SettingsStage(
         for (t in toggles) t.accent = color
         themeChecks.forEach { it.imageTintList = ColorStateList.valueOf(color) }
         boostSlider?.activeColor = color
+        orderIcons.forEach { it.imageTintList = ColorStateList.valueOf(color) }
     }
 
     // ------------------------------------------------------------------ theme
@@ -508,6 +515,347 @@ class SettingsStage(
         colorBar?.set(s.threshold1, s.threshold2, s.threshold3, s.speedColors, s.useMph)
         // Colour bar + threshold sliders only matter when Speed colours is on.
         thresholdBlock?.visibility = if (s.speedColors) View.VISIBLE else View.GONE
+    }
+
+    // ------------------------------------------------------------------ updates
+
+    private var updateKeys: List<String> = emptyList()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun checkUpdates() {
+        if (check == Check.CHECKING) return
+        val app = root?.context?.applicationContext ?: return
+        check = Check.CHECKING
+        renderUpdates()
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    Updater.cleanup(app)
+                    Updater.check(app)
+                }
+            }
+            result.onSuccess {
+                updates = it
+                check = Check.DONE
+            }.onFailure {
+                check = Check.FAILED
+                checkError = if (it is java.io.IOException && it !is java.io.FileNotFoundException) "" else it.message ?: it.javaClass.simpleName
+            }
+            renderUpdates()
+        }
+    }
+
+    /** A package was installed/updated (or we're back from the installer): drop what's done. */
+    fun onPackagesChanged() {
+        val app = root?.context?.applicationContext ?: return
+        renderPluginOrder()
+        renderCatalog()
+        if (updates.isEmpty()) {
+            scope.launch(Dispatchers.IO) { Updater.cleanup(app) }
+            return
+        }
+        scope.launch {
+            val left = withContext(Dispatchers.IO) {
+                Updater.cleanup(app)
+                updates.filter { Updater.stillNeeded(app, it) }
+            }
+            if (left.size != updates.size) {
+                updates = left
+                renderUpdates()
+            }
+        }
+    }
+
+    private fun download(u: Updater.Update, thenInstall: Boolean = false) {
+        if (u.fileName in downloading) return
+        val app = root?.context?.applicationContext ?: return
+        downloading[u.fileName] = 0f
+        renderDownloads()
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    Updater.download(app, u) { f ->
+                        main.post {
+                            if (u.fileName in downloading) {
+                                downloading[u.fileName] = f
+                                renderDownloads()
+                            }
+                        }
+                    }
+                }
+            }
+            downloading.remove(u.fileName)
+            result.onFailure {
+                android.widget.Toast.makeText(
+                    app,
+                    app.getString(
+                        R.string.upd_failed_download,
+                        // Lost connection: a plain reason, not "Unable to resolve host …".
+                        if (it is java.io.IOException && it !is java.io.FileNotFoundException) app.getString(R.string.upd_lost_connection)
+                        else it.message ?: it.javaClass.simpleName,
+                    ),
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
+            renderDownloads()
+            if (thenInstall && result.isSuccess && root != null) install(u)
+        }
+    }
+
+    private fun renderDownloads() {
+        renderUpdates()
+        renderCatalog()
+    }
+
+    // ------------------------------------------------------------------ About → Plugins
+
+    private var catalogKeys: List<String> = emptyList()
+
+    private fun loadCatalog() {
+        if (catalogCheck == Check.CHECKING) return
+        val app = root?.context?.applicationContext ?: return
+        catalogCheck = Check.CHECKING
+        renderCatalog()
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    Updater.cleanup(app)
+                    Updater.catalog(app)
+                }
+            }
+            result.onSuccess {
+                catalog = it
+                catalogCheck = Check.DONE
+            }.onFailure {
+                catalogCheck = Check.FAILED
+                catalogError = if (it is java.io.IOException && it !is java.io.FileNotFoundException) "" else it.message ?: it.javaClass.simpleName
+            }
+            renderCatalog()
+        }
+    }
+
+    /** One row per published plugin: Download → Install, Update, or Installed (disabled). */
+    private fun renderCatalog() {
+        val v = root ?: return
+        val ctx = v.context
+        valueRow(
+            v, R.id.set_plugins, R.string.set_plugins,
+            when (catalogCheck) {
+                Check.IDLE -> ctx.getString(R.string.plg_tap)
+                Check.CHECKING -> ctx.getString(R.string.upd_checking)
+                Check.FAILED -> if (catalogError.isEmpty()) ctx.getString(R.string.upd_offline) else ctx.getString(R.string.upd_failed, catalogError)
+                Check.DONE -> if (catalog.isEmpty()) ctx.getString(R.string.plg_none) else ctx.getString(R.string.plg_count, catalog.size)
+            },
+        )
+        val box = v.findViewById<ViewGroup>(R.id.plugin_list)
+        val list = if (catalogCheck == Check.DONE) catalog else emptyList()
+        box.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+        val keys = list.map { it.fileName }
+        if (keys != catalogKeys) {
+            box.removeAllViews()
+            val inflater = LayoutInflater.from(ctx)
+            for (u in list) {
+                val row = inflater.inflate(R.layout.item_map_row, box, false)
+                Fonts.applyTo(row)
+                box.addView(row)
+            }
+            catalogKeys = keys
+        }
+        val accentColor = accent()
+        list.forEachIndexed { i, u ->
+            val row = box.getChildAt(i)
+            row.findViewById<TextView>(R.id.row_title).text = u.name
+            val size = if (u.size > 0) Formatter.formatShortFileSize(ctx, u.size) else "?"
+            val progress = row.findViewById<ProgressLineView>(R.id.row_progress)
+            val action = row.findViewById<TextView>(R.id.row_action)
+            val sub = row.findViewById<TextView>(R.id.row_sub)
+            val installed = Updater.installedVersion(ctx, u.packageName)
+            val newer = Updater.isNewer(ctx, u)
+            val fraction = downloading[u.fileName]
+            val ready = fraction == null && newer && Updater.downloaded(ctx, u) != null
+            progress.accent = accentColor
+            progress.visibility = if (fraction != null) View.VISIBLE else View.GONE
+            if (fraction != null) progress.fraction = fraction.coerceAtLeast(0f)
+            sub.text = when {
+                fraction != null -> ctx.getString(R.string.upd_sub_progress, installed ?: "–", u.latest)
+                installed != null && !newer -> ctx.getString(R.string.plg_sub_installed, installed.ifBlank { u.latest })
+                ready -> ctx.getString(R.string.upd_sub_ready, u.latest)
+                installed == null -> ctx.getString(R.string.plg_sub_new, u.latest, size)
+                else -> ctx.getString(R.string.plg_sub_update, installed, u.latest, size)
+            }
+            action.isEnabled = true
+            action.alpha = 1f
+            action.isClickable = true
+            when {
+                fraction != null -> {
+                    action.text = if (fraction < 0) "…" else "${(fraction * 100).toInt()}%"
+                    action.setTextColor(Palette.color(R.color.text_secondary))
+                    action.background = null
+                    action.setOnClickListener(null)
+                    action.isClickable = false
+                }
+                installed != null && !newer -> {
+                    action.setText(R.string.plg_installed)
+                    action.setTextColor(Palette.color(R.color.text_secondary))
+                    action.background = ContextCompat.getDrawable(ctx, R.drawable.bg_pill_ghost)
+                    action.setOnClickListener(null)
+                    action.isEnabled = false
+                    action.isClickable = false
+                    action.alpha = 0.5f
+                }
+                ready -> {
+                    action.setText(R.string.upd_install)
+                    action.setTextColor(accentColor)
+                    action.background = ContextCompat.getDrawable(ctx, R.drawable.bg_pill_ghost)
+                    action.setOnClickListener { install(u) }
+                }
+                installed == null -> {
+                    action.setText(R.string.upd_download)
+                    action.setTextColor(Palette.color(R.color.text_primary))
+                    action.background = ContextCompat.getDrawable(ctx, R.drawable.bg_pill_ghost)
+                    action.setOnClickListener { download(u) }
+                }
+                else -> {
+                    action.setText(R.string.plg_update)
+                    action.setTextColor(accentColor)
+                    action.background = ContextCompat.getDrawable(ctx, R.drawable.bg_pill_ghost)
+                    action.setOnClickListener { download(u, thenInstall = true) }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Display → Plugin order
+
+    private var orderIcons: List<android.widget.ImageView> = emptyList()
+    /** The list opens from its row (closed by default: it's long with many plugins). */
+    private var pluginOrderOpen = false
+
+    private fun renderPluginOrder() {
+        val v = root ?: return
+        val ctx = v.context
+        val list = com.drivedeck.launcher.plugin.Plugins.ordered(plugins(), repo.current.pluginOrder)
+        v.findViewById<View>(R.id.set_plugin_order).visibility = if (list.size < 2) View.GONE else View.VISIBLE
+        valueRow(
+            v, R.id.set_plugin_order, R.string.set_plugin_order,
+            if (pluginOrderOpen) ctx.getString(R.string.set_plugin_order_done) else ctx.getString(R.string.set_plugin_order_value, list.size),
+        )
+        val box = v.findViewById<ViewGroup>(R.id.plugin_order_list)
+        box.removeAllViews()
+        box.visibility = if (list.size < 2 || !pluginOrderOpen) View.GONE else View.VISIBLE
+        if (list.size < 2 || !pluginOrderOpen) { orderIcons = emptyList(); return }
+        val inflater = LayoutInflater.from(ctx)
+        val icons = ArrayList<android.widget.ImageView>()
+        val color = accent()
+        list.forEachIndexed { i, p ->
+            val row = inflater.inflate(R.layout.item_plugin_order, box, false)
+            row.findViewById<TextView>(R.id.order_pos).text = "${i + 1}"
+            row.findViewById<TextView>(R.id.order_name).text = p.name
+            row.findViewById<android.widget.ImageView>(R.id.order_icon).apply {
+                val d = p.tileIcon?.constantState?.newDrawable(ctx.resources)?.mutate()
+                if (d != null) setImageDrawable(d) else setImageResource(R.drawable.ic_plugins)
+                imageTintList = ColorStateList.valueOf(color)
+                icons += this
+            }
+            fun arrow(id: Int, enabled: Boolean, to: Int) = row.findViewById<View>(id).apply {
+                isEnabled = enabled
+                alpha = if (enabled) 1f else 0.3f
+                setOnClickListener { if (enabled) movePlugin(list, i, to) }
+            }
+            arrow(R.id.order_up, i > 0, i - 1)
+            arrow(R.id.order_down, i < list.size - 1, i + 1)
+            Fonts.applyTo(row)
+            box.addView(row)
+        }
+        orderIcons = icons
+    }
+
+    private fun movePlugin(list: List<com.drivedeck.launcher.plugin.PluginInfo>, from: Int, to: Int) {
+        val order = list.map { it.packageName }.toMutableList()
+        if (from !in order.indices || to !in order.indices) return
+        order.add(to, order.removeAt(from))
+        repo.update { it.copy(pluginOrder = order) }
+        renderPluginOrder()
+    }
+
+    private fun install(u: Updater.Update) {
+        val ctx = root?.context ?: return
+        val file = Updater.downloaded(ctx, u) ?: return download(u)
+        val msg = when (Updater.install(ctx, file)) {
+            Updater.InstallResult.STARTED -> return
+            Updater.InstallResult.NEEDS_PERMISSION -> R.string.upd_allow
+            Updater.InstallResult.FAILED -> R.string.upd_install_failed
+        }
+        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun renderUpdates() {
+        val v = root ?: return
+        val ctx = v.context
+        valueRow(
+            v, R.id.set_updates, R.string.set_updates,
+            when (check) {
+                Check.IDLE -> ctx.getString(R.string.upd_tap)
+                Check.CHECKING -> ctx.getString(R.string.upd_checking)
+                Check.FAILED -> if (checkError.isEmpty()) ctx.getString(R.string.upd_offline) else ctx.getString(R.string.upd_failed, checkError)
+                Check.DONE -> if (updates.isEmpty()) ctx.getString(R.string.upd_none) else ctx.getString(R.string.upd_found, updates.size)
+            },
+        )
+        val box = v.findViewById<ViewGroup>(R.id.update_list)
+        val list = if (check == Check.DONE) updates else emptyList()
+        box.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
+        val keys = list.map { it.fileName }
+        if (keys != updateKeys) {
+            box.removeAllViews()
+            val inflater = LayoutInflater.from(ctx)
+            for (u in list) {
+                val row = inflater.inflate(R.layout.item_map_row, box, false)
+                Fonts.applyTo(row)
+                box.addView(row)
+            }
+            updateKeys = keys
+        }
+        val accentColor = accent()
+        list.forEachIndexed { i, u ->
+            val row = box.getChildAt(i)
+            row.findViewById<TextView>(R.id.row_title).text = u.name
+            val size = if (u.size > 0) Formatter.formatShortFileSize(ctx, u.size) else "?"
+            val progress = row.findViewById<ProgressLineView>(R.id.row_progress)
+            val action = row.findViewById<TextView>(R.id.row_action)
+            val sub = row.findViewById<TextView>(R.id.row_sub)
+            val fraction = downloading[u.fileName]
+            val ready = fraction == null && Updater.downloaded(ctx, u) != null
+            progress.accent = accentColor
+            progress.visibility = if (fraction != null) View.VISIBLE else View.GONE
+            if (fraction != null) progress.fraction = fraction.coerceAtLeast(0f)
+            sub.text = when {
+                fraction != null -> ctx.getString(R.string.upd_sub_progress, u.installed ?: "–", u.latest)
+                ready -> ctx.getString(R.string.upd_sub_ready, u.latest)
+                u.installed == null -> ctx.getString(R.string.upd_sub_new, u.latest, size)
+                else -> ctx.getString(R.string.upd_sub_update, u.installed, u.latest, size)
+            }
+            when {
+                fraction != null -> {
+                    action.text = if (fraction < 0) "…" else "${(fraction * 100).toInt()}%"
+                    action.setTextColor(Palette.color(R.color.text_secondary))
+                    action.background = null
+                    action.setOnClickListener(null)
+                    action.isClickable = false
+                }
+                ready -> {
+                    action.setText(R.string.upd_install)
+                    action.setTextColor(accentColor)
+                    action.background = ContextCompat.getDrawable(ctx, R.drawable.bg_pill_ghost)
+                    action.setOnClickListener { install(u) }
+                }
+                else -> {
+                    action.setText(R.string.upd_download)
+                    action.setTextColor(Palette.color(R.color.text_primary))
+                    action.background = ContextCompat.getDrawable(ctx, R.drawable.bg_pill_ghost)
+                    action.setOnClickListener { download(u) }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ rows

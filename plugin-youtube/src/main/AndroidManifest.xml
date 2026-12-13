@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Runs inside DriveDeck, which holds these; declared for clarity. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_plugin"
+        android:label="@string/plugin_name">
+
+        <!-- How DriveDeck finds this plugin. The service itself does nothing. -->
+        <service
+            android:name=".PluginService"
+            android:exported="true"
+            android:icon="@drawable/ic_plugin"
+            android:label="@string/plugin_name">
+            <intent-filter>
+                <action android:name="com.drivedeck.launcher.PLUGIN" />
+            </intent-filter>
+            <meta-data
+                android:name="com.drivedeck.plugin.ENTRY"
+                android:value="com.drivedeck.plugin.youtube.YouTubePlugin" />
+            <!-- Plays its own audio and video (not a music source for the Online tab). -->
+            <meta-data
+                android:name="com.drivedeck.plugin.API"
+                android:value="7" />
+            <!-- Tile icon: a one-colour line icon DriveDeck tints (API 7). -->
+            <meta-data
+                android:name="com.drivedeck.plugin.ICON"
+                android:resource="@drawable/ic_tile" />
+            <meta-data
+                android:name="com.drivedeck.plugin.DESCRIPTION"
+                android:resource="@string/plugin_description" />
+        </service>
+    </application>
+</manifest>

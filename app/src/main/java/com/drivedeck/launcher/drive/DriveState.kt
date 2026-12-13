@@ -24,6 +24,9 @@ data class TrackInfo(
     val artist: String,
     val album: String,
     val albumId: Long,
+    /** Online songs: cover URL (may be null) and provider name (null for local files). */
+    val artUrl: String? = null,
+    val provider: String? = null,
 )
 
 /** Everything the UI renders, produced by DriveService. */
@@ -55,4 +58,10 @@ data class DriveState(
     val btDeviceName: String? = null,
     val btHasPermission: Boolean = true,
     val btNeedsNotificationAccess: Boolean = false,
+    /** Changes whenever a plugin's online queue changes. */
+    val onlineRevision: Int = 0,
+    /** The online queue is the player's source (Online tab). */
+    val onlineActive: Boolean = false,
+    /** An online queue exists (maybe parked while the library plays). */
+    val hasOnlineQueue: Boolean = false,
 )

@@ -101,7 +101,7 @@ class SpeedVolume(context: Context) {
     }
 
     fun release() {
-        topway.setBoost(0)
+        topway.resetNow()
         gain.release()
     }
 

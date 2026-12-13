@@ -131,14 +131,21 @@ object MusicLibrary {
             if (path in known || f.path in known) continue // already listed by MediaStore
             known += path
             val modSec = f.lastModified() / 1000L
+            // The song's own tags; without them, "Artist - Title" from the file name.
+            // Never the folder name: it's a playlist/genre folder as often as an artist.
+            val tags = TagReader.read(f)
+            val name = f.nameWithoutExtension.replace('_', ' ').trim().ifEmpty { f.name }
+            val dash = name.indexOf(" - ")
+            val nameArtist = if (dash > 0) name.substring(0, dash).trim() else null
+            val nameTitle = if (dash > 0) name.substring(dash + 3).trim().ifEmpty { name } else name
             out += Track(
                 // Stable negative id from the path (MediaStore ids are positive).
                 id = -(path.hashCode().toLong() and 0x7fffffffL) - 1L,
-                title = f.nameWithoutExtension.replace('_', ' ').trim().ifEmpty { f.name },
-                artist = f.parentFile?.name?.takeIf { it != root.name } ?: sourceLabel(root),
-                album = sourceLabel(root),
+                title = tags?.title ?: nameTitle,
+                artist = tags?.artist ?: nameArtist ?: "Unknown artist",
+                album = tags?.album ?: sourceLabel(root),
                 albumId = 0L,
-                durationMs = 0L,
+                durationMs = tags?.durationMs ?: 0L,
                 path = path,
                 dateAdded = modSec,
                 dateModified = modSec,

@@ -52,10 +52,23 @@ class MusicStage(
     private var accent: Int,
     private var lastState: DriveState,
     private var lastLibrary: LibraryState,
-    private var lyricsEnabled: Boolean = false,
-    private var hasLyrics: Boolean = false,
+    /** A lyrics plugin is installed and enabled (re-read on every render). */
+    private val lyricsAvailable: () -> Boolean = { false },
     private val onOpenLyrics: () -> Unit = {},
+    private var visualizer: com.drivedeck.launcher.plugin.PluginInfo? = null,
+    /** True while something else covers the music screen (lyrics, full screen). */
+    private val covered: () -> Boolean = { false },
+    /** The visualizer plugin's own "open when idle" switch. */
+    private val autoAllowed: () -> Boolean = { true },
+    /** …and how long "idle" is (plugin setting, 10 s – 5 min). */
+    private val autoDelayMs: () -> Long = { 10_000L },
+    /** The installed online-songs plugin (adds the Online tab), or null. */
+    private val onlinePlugin: () -> com.drivedeck.launcher.plugin.PluginInfo? = { null },
+    /** Opens the online-songs plugin to pick a song or playlist. */
+    private val onOpenOnline: () -> Unit = {},
 ) : Stage(StageId.MUSIC) {
+
+    private enum class Tab { LOCAL, BT, ONLINE }
 
     private var art: ImageView? = null
     private var title: TextView? = null
@@ -73,6 +86,10 @@ class MusicStage(
     private var divider: View? = null
     private var listToggle: ImageButton? = null
     private var lyricsBtn: ImageButton? = null
+    private var vizBtn: ImageButton? = null
+    private var vizHost: com.drivedeck.launcher.plugin.MusicViewHost? = null
+    private var playerView: View? = null
+    private var visible = false
     private var btNotice: TextView? = null
     private var transport: List<ImageButton> = emptyList()
     private var btStatus: TextView? = null
@@ -85,6 +102,18 @@ class MusicStage(
     private var searchClear: ImageButton? = null
     private var adapter: TrackAdapter? = null
     private var searchQuery = ""
+
+    // Online tab
+    private var tabs: List<Tab> = emptyList()
+    private var shownTab: Tab? = null
+    private var content: View? = null
+    private var onlineEmpty: View? = null
+    private var onlinePick: TextView? = null
+    private var onlineIcon: ImageView? = null
+    private var browseBtn: ImageButton? = null
+    private var onlineAdapter: TrackAdapter? = null
+    private var onlineTracks: List<Track> = emptyList()
+    private var shownOnlineRev = Int.MIN_VALUE
 
     private var artJob: Job? = null
     private var artTrackId = Long.MIN_VALUE
@@ -114,16 +143,16 @@ class MusicStage(
         elapsed = v.findViewById(R.id.music_elapsed)
         total = v.findViewById(R.id.music_total)
         sourcePicker = v.findViewById<SegmentedView>(R.id.music_source).apply {
-            setOptions(
-                arrayOf(
-                    ctx.getString(R.string.music_source_local),
-                    ctx.getString(R.string.music_source_bt),
-                ),
-            )
-            select(if (lastState.audioSource == AudioSource.BLUETOOTH) 1 else 0, animate = false)
-            onSelected = { i ->
-                controls()?.setAudioSource(if (i == 1) AudioSource.BLUETOOTH else AudioSource.LOCAL)
-            }
+            onSelected = { i -> onTabSelected(tabs.getOrNull(i)) }
+        }
+        content = v.findViewById(R.id.music_content)
+        onlineEmpty = v.findViewById(R.id.music_online_empty)
+        onlineIcon = v.findViewById(R.id.music_online_icon)
+        onlinePick = v.findViewById<TextView>(R.id.music_online_pick).apply { setOnClickListener { onOpenOnline() } }
+        browseBtn = v.findViewById<ImageButton>(R.id.music_online_browse).apply { setOnClickListener { onOpenOnline() } }
+        onlineAdapter = TrackAdapter { id ->
+            val i = onlineTracks.indexOfFirst { it.id == id }
+            if (i >= 0) controls()?.playOnlineAt(i)
         }
         listLabel = v.findViewById(R.id.music_list_label)
         side = v.findViewById(R.id.music_side)
@@ -140,6 +169,11 @@ class MusicStage(
         lyricsBtn = v.findViewById<ImageButton>(R.id.music_lyrics).apply {
             setOnClickListener { onOpenLyrics() }
         }
+        playerView = v.findViewById(R.id.music_player)
+        vizBtn = v.findViewById<ImageButton>(R.id.music_visualizer).apply {
+            setOnClickListener { openVisualizer() }
+        }
+        renderVisualizerButton()
         count = v.findViewById(R.id.music_count)
         empty = v.findViewById(R.id.music_empty)
         emptyText = v.findViewById(R.id.music_empty_text)
@@ -222,6 +256,13 @@ class MusicStage(
         searchQuery = ""
         listOpen = false
         closeOverlay()
+        closeVisualizer()
+        vizBtn?.removeCallbacks(autoOpen)
+        vizBtn = null
+        tabs = emptyList(); shownTab = null; content = null; onlineEmpty = null; onlinePick = null
+        onlineIcon = null; browseBtn = null; onlineAdapter = null; onlineTracks = emptyList()
+        shownOnlineRev = Int.MIN_VALUE
+        playerView = null
         artJob?.cancel()
         artJob = null
         art?.setImageDrawable(null)
@@ -250,6 +291,8 @@ class MusicStage(
         play?.backgroundTintList = ColorStateList.valueOf(color)
         seek?.activeColor = color
         adapter?.setAccent(color)
+        onlineAdapter?.setAccent(color)
+        onlinePick?.setTextColor(color)
         renderModes(lastState)
         // Previous / Next and the notice button follow the live (speed) accent.
         transport.forEach { it.imageTintList = ColorStateList.valueOf(color) }
@@ -259,27 +302,178 @@ class MusicStage(
         if (listToggle != null) renderRightPanel(lastState, lastLibrary)
     }
 
-    fun setLyricsEnabled(enabled: Boolean) {
-        if (lyricsEnabled == enabled) return
-        lyricsEnabled = enabled
-        renderLyricsButton(lastState)
+    /** The lyrics plugin was installed, removed or toggled. */
+    fun refreshLyricsButton() = renderLyricsButton(lastState)
+
+    // ------------------------------------------------------------------ online tab
+
+    /** The online-songs plugin was installed or removed: show or drop the Online tab. */
+    fun refreshOnlineTab() {
+        if (title != null) render(lastState)
     }
 
-    fun setHasLyrics(has: Boolean) {
-        if (hasLyrics == has) return
-        hasLyrics = has
-        renderLyricsButton(lastState)
+    private fun tabOf(state: DriveState): Tab = when {
+        state.onlineActive -> Tab.ONLINE
+        onlineWanted && onlinePlugin() != null -> Tab.ONLINE
+        state.audioSource == AudioSource.BLUETOOTH -> Tab.BT
+        else -> Tab.LOCAL
+    }
+
+    /** Online tab before any online song: only the "play a song or playlist" page shows. */
+    private fun onlineEmpty(state: DriveState) = tabOf(state) == Tab.ONLINE && !state.hasOnlineQueue
+
+    private fun onTabSelected(tab: Tab?) {
+        when (tab) {
+            Tab.LOCAL -> {
+                onlineWanted = false
+                controls()?.setAudioSource(AudioSource.LOCAL)
+            }
+            Tab.BT -> {
+                onlineWanted = false
+                controls()?.setAudioSource(AudioSource.BLUETOOTH)
+            }
+            Tab.ONLINE -> {
+                // A queue from earlier continues right here; none yet: the "pick a song" page.
+                onlineWanted = true
+                wantedAtTrack = lastState.track?.id
+                wantedAtSource = lastState.audioSource
+                controls()?.selectOnline()
+            }
+            null -> Unit
+        }
+        render(lastState)
+    }
+
+    /** Local / Bluetooth / Online: only the tabs that apply; hidden when there's just one. */
+    private fun renderTabs(state: DriveState, tab: Tab) {
+        val picker = sourcePicker ?: return
+        val want = buildList {
+            if (onlinePlugin() != null) add(Tab.ONLINE)
+            add(Tab.LOCAL)
+            if (state.btEnabled) add(Tab.BT)
+        }
+        if (want != tabs) {
+            tabs = want
+            val ctx = picker.context
+            picker.setOptions(
+                want.map {
+                    ctx.getString(
+                        when (it) {
+                            Tab.LOCAL -> R.string.music_source_local
+                            Tab.BT -> R.string.music_source_bt
+                            Tab.ONLINE -> R.string.music_source_online
+                        },
+                    )
+                }.toTypedArray(),
+            )
+            shownTab = null
+        }
+        picker.visibility = if (want.size > 1) View.VISIBLE else View.GONE
+        if (tab != shownTab) {
+            val first = shownTab == null
+            shownTab = tab
+            picker.select(want.indexOf(tab).coerceAtLeast(0), animate = !first)
+        }
+    }
+
+    /** Online tab without an online song: the "pick a song" page replaces the player. */
+    private fun renderOnlineEmpty(show: Boolean) {
+        val vis = if (show) View.VISIBLE else View.GONE
+        if (onlineEmpty?.visibility != vis) {
+            onlineEmpty?.visibility = vis
+            content?.visibility = if (show) View.GONE else View.VISIBLE
+            if (show) closeVisualizer()
+            renderVisualizerButton()
+        }
+        if (show) onlineIcon?.imageTintList = ColorStateList.valueOf(colorMuted)
+    }
+
+    private fun refreshOnlineQueue(state: DriveState) {
+        if (state.onlineRevision == shownOnlineRev) return
+        shownOnlineRev = state.onlineRevision
+        val queue = controls()?.onlineQueue().orEmpty()
+        onlineTracks = queue.map {
+            Track(
+                id = com.drivedeck.launcher.music.MusicController.onlineId(it.key), title = it.title,
+                artist = listOf(it.artist, it.provider).filter { s -> s.isNotBlank() }.joinToString(" · "),
+                album = it.album, albumId = -1L, durationMs = it.durationMs, provider = it.provider,
+            )
+        }
+        onlineAdapter?.submit(onlineTracks)
+    }
+
+    // ------------------------------------------------------------------ visualizer plugin
+
+    /** A visualizer plugin was installed or removed (null = none). */
+    fun setVisualizer(info: com.drivedeck.launcher.plugin.PluginInfo?) {
+        // Same plugin, same installed APK: nothing to do. An update changes the APK
+        // path; the open visualizer is then running old code, so close it.
+        if (visualizer?.packageName == info?.packageName && visualizer?.musicViewClass == info?.musicViewClass &&
+            visualizer?.apkPath == info?.apkPath
+        ) {
+            visualizer = info
+            return
+        }
+        closeVisualizer()
+        visualizer = info
+        renderVisualizerButton()
+        scheduleAutoVisualizer()
+    }
+
+    // Auto-open: the music screen untouched for the plugin's interval while music plays.
+    private val autoOpen = Runnable {
+        if (vizHost != null || !visible || visualizer == null) return@Runnable
+        val busy = !lastState.isPlaying || listOpen || searchQuery.isNotEmpty() || onlineEmpty(lastState) ||
+            searchInput?.hasFocus() == true || covered() || !autoAllowed()
+        if (busy) scheduleAutoVisualizer() else openVisualizer()
+    }
+
+    /** Any touch anywhere on screen (from MainActivity) restarts the wait. */
+    fun onUserInteraction() = scheduleAutoVisualizer()
+
+    private fun scheduleAutoVisualizer() {
+        val v = vizBtn ?: return
+        v.removeCallbacks(autoOpen)
+        if (visible && visualizer != null && vizHost == null) v.postDelayed(autoOpen, autoDelayMs())
+    }
+
+    private fun renderVisualizerButton() {
+        val btn = vizBtn ?: return
+        btn.visibility = if (visualizer != null && !onlineEmpty(lastState)) View.VISIBLE else View.GONE
+        btn.imageTintList = ColorStateList.valueOf(Palette.color(R.color.text_primary))
+    }
+
+    /** Shows the visualizer in place of the player until it's tapped. */
+    private fun openVisualizer() {
+        if (vizHost != null) return
+        val info = visualizer ?: return
+        val player = playerView ?: return
+        val row = player.parent as? ViewGroup ?: return
+        if (listOpen) closeList()
+        val host = com.drivedeck.launcher.plugin.MusicViewHost.create(player.context, info) { closeVisualizer() } ?: return
+        row.addView(host, row.indexOfChild(player), player.layoutParams)
+        player.visibility = View.GONE
+        vizHost = host
+        vizBtn?.removeCallbacks(autoOpen)
+        if (visible) host.resume()
+    }
+
+    /** @return true if the visualizer was showing (Back closes it first). */
+    fun closeVisualizer(): Boolean {
+        val host = vizHost ?: return false
+        vizHost = null
+        host.destroy()
+        (host.parent as? ViewGroup)?.removeView(host)
+        playerView?.visibility = View.VISIBLE
+        scheduleAutoVisualizer()
+        return true
     }
 
     private fun renderLyricsButton(state: DriveState) {
         val btn = lyricsBtn ?: return
-        val visible = lyricsEnabled && state.audioSource == AudioSource.LOCAL
-        btn.visibility = if (visible) View.VISIBLE else View.INVISIBLE
-        if (visible) {
-            btn.imageTintList = ColorStateList.valueOf(
-                if (hasLyrics) accent else Palette.color(R.color.text_primary),
-            )
-        }
+        val visible = state.audioSource == AudioSource.LOCAL && lyricsAvailable() && !onlineEmpty(state)
+        btn.visibility = if (visible) View.VISIBLE else View.GONE
+        if (visible) btn.imageTintList = ColorStateList.valueOf(Palette.color(R.color.text_primary))
     }
 
     fun setLibrary(lib: LibraryState) {
@@ -296,10 +490,18 @@ class MusicStage(
         if (title == null) return
 
         val isBt = state.audioSource == AudioSource.BLUETOOTH
-        sourcePicker?.visibility = if (state.btEnabled) View.VISIBLE else View.GONE
+        // The online queue itself picks the tab once it plays. The empty Online page
+        // gives way when the source changes or a local song is started elsewhere (home screen).
+        if (state.onlineActive || onlineWanted && !state.hasOnlineQueue && (
+                state.audioSource != wantedAtSource ||
+                    state.audioSource == AudioSource.LOCAL && state.track?.id != wantedAtTrack
+                )
+        ) onlineWanted = false
+        val tab = tabOf(state)
+        renderTabs(state, tab)
+        renderOnlineEmpty(onlineEmpty(state))
         if (state.audioSource != shownSource) {
             shownSource = state.audioSource
-            sourcePicker?.select(if (isBt) 1 else 0, animate = true)
             val modeVis = if (isBt) View.INVISIBLE else View.VISIBLE
             shuffle?.visibility = modeVis
             repeat?.visibility = modeVis
@@ -311,9 +513,14 @@ class MusicStage(
         if (track != shownTrack) {
             shownTrack = track
             title?.text = track?.title ?: title!!.context.getString(R.string.player_idle)
-            artist?.text = track?.artist ?: ""
+            artist?.text = when {
+                track == null -> ""
+                track.provider != null -> listOf(track.artist, track.provider).filter { it.isNotBlank() }.joinToString(" · ")
+                else -> track.artist
+            }
         }
         adapter?.setCurrent(if (isBt) Long.MIN_VALUE else (track?.id ?: Long.MIN_VALUE))
+        onlineAdapter?.setCurrent(if (state.onlineActive) (track?.id ?: Long.MIN_VALUE) else Long.MIN_VALUE)
         if (!isBt && track != null && !scrolledToCurrent) scrollToCurrent()
 
         val playIcon = when {
@@ -351,6 +558,12 @@ class MusicStage(
 
     private fun renderRightPanel(state: DriveState, lib: LibraryState) {
         val ctx = count?.context ?: return
+        if (tabOf(state) == Tab.ONLINE) {
+            btStatus?.visibility = View.INVISIBLE
+            btNotice?.visibility = View.INVISIBLE
+            renderOnlinePanel(state)
+            return
+        }
         if (state.audioSource == AudioSource.BLUETOOTH) {
             listLabel?.setText(R.string.music_source_bt)
             count?.text = state.btDeviceName ?: ""
@@ -415,6 +628,7 @@ class MusicStage(
                 }
             }
             listToggle?.visibility = View.INVISIBLE
+            browseBtn?.visibility = View.GONE
             renderLyricsButton(state)
             btStatus?.visibility = if (problem) View.INVISIBLE else View.VISIBLE
             btStatus?.text = if (!state.btDeviceName.isNullOrBlank()) {
@@ -430,6 +644,11 @@ class MusicStage(
         // controls stay put when switching source.
         btStatus?.visibility = View.INVISIBLE
         btNotice?.visibility = View.INVISIBLE
+        browseBtn?.visibility = View.GONE
+        if (list?.adapter !== adapter) {
+            list?.adapter = adapter
+            scrolledToCurrent = false
+        }
         listToggle?.visibility = View.VISIBLE
         listToggle?.contentDescription = ctx.getString(if (listOpen) R.string.music_hide_list else R.string.music_show_list)
         listToggle?.imageTintList = android.content.res.ColorStateList.valueOf(
@@ -463,6 +682,43 @@ class MusicStage(
                 if (lib.status == LibraryState.Status.NO_PERMISSION) onAllowAccess() else controls()?.rescan()
             }
         }
+    }
+
+    /** Online tab: the list button shows the online queue; tap a song to jump to it. */
+    private fun renderOnlinePanel(state: DriveState) {
+        val ctx = count?.context ?: return
+        val active = state.onlineActive
+        // Until an online song exists the page's own button is the only control.
+        browseBtn?.visibility = if (state.hasOnlineQueue) View.VISIBLE else View.GONE
+        browseBtn?.imageTintList = ColorStateList.valueOf(Palette.color(R.color.text_primary))
+        listToggle?.visibility = if (active) View.VISIBLE else View.INVISIBLE
+        listToggle?.contentDescription = ctx.getString(if (listOpen) R.string.music_hide_list else R.string.music_show_list)
+        listToggle?.imageTintList = ColorStateList.valueOf(if (listOpen) accent else Palette.color(R.color.text_primary))
+        renderLyricsButton(state)
+        if (!active && listOpen) {
+            listOpen = false
+            closeOverlay()
+        }
+        setSide(false)
+        if (listOpen) openOverlay() else closeOverlay()
+        if (list?.adapter !== onlineAdapter) {
+            list?.adapter = onlineAdapter
+            scrolledToCurrent = false
+        }
+        refreshOnlineQueue(state)
+        listLabel?.setText(R.string.music_online_queue)
+        count?.text = ctx.resources.getQuantityString(R.plurals.music_count, onlineTracks.size, onlineTracks.size)
+        searchBox?.visibility = View.GONE
+        val none = onlineTracks.isEmpty()
+        empty?.visibility = if (none) View.VISIBLE else View.GONE
+        list?.visibility = if (none) View.INVISIBLE else View.VISIBLE
+        if (none) emptyText?.setText(R.string.music_online_queue_empty)
+        emptyAction?.visibility = if (none) View.VISIBLE else View.GONE
+        if (none) {
+            emptyAction?.setText(R.string.music_online_browse)
+            emptyAction?.setOnClickListener { onOpenOnline() }
+        }
+        if (listOpen && !scrolledToCurrent) scrollToCurrent()
     }
 
     private var overlay: FrameLayout? = null
@@ -533,7 +789,16 @@ class MusicStage(
         sideParams = null
     }
 
+    override fun onVisible() {
+        visible = true
+        vizHost?.resume()
+        scheduleAutoVisualizer()
+    }
+
     override fun onHidden() {
+        visible = false
+        vizBtn?.removeCallbacks(autoOpen)
+        vizHost?.pause()
         hideSearchKeyboard()
         if (listOpen) closeList()
     }
@@ -549,6 +814,9 @@ class MusicStage(
 
     private fun hideSearchKeyboard() {
         val et = searchInput ?: return
+        // Only our own search box: the window is shared, so hiding unconditionally
+        // closed the keyboard for any other field (e.g. the lyrics search).
+        if (!et.hasFocus()) return
         val imm = et.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.hideSoftInputFromWindow(et.windowToken, 0)
         et.clearFocus()
@@ -592,7 +860,7 @@ class MusicStage(
 
     private fun scrollToCurrent() {
         val id = lastState.track?.id ?: return
-        val i = adapter?.indexOf(id) ?: -1
+        val i = (list?.adapter as? TrackAdapter)?.indexOf(id) ?: -1
         if (i < 0) return
         (list?.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(i, 0)
         scrolledToCurrent = true
@@ -627,7 +895,7 @@ class MusicStage(
             }
             return
         }
-        val localTrack = Track(track.id, track.title, track.artist, track.album, track.albumId, 0)
+        val localTrack = Track(track.id, track.title, track.artist, track.album, track.albumId, 0, artUrl = track.artUrl, provider = track.provider)
         val ctx = view.context.applicationContext
         artJob = scope.launch {
             val bmp = withContext(Dispatchers.IO) { AlbumArt.load(ctx, localTrack) }
@@ -690,6 +958,16 @@ class MusicStage(
     companion object {
         /** Song list open/closed; kept while the app runs. */
         private var listOpen = false
+
+        /** The Online tab was chosen before any online song existed (shows the "pick a song" page). */
+        private var onlineWanted = false
+        private var wantedAtTrack: Long? = null
+        private var wantedAtSource: AudioSource? = null
+
+        /** Home tiles / mini player open a specific source: leave the empty Online page. */
+        fun forgetOnlineTab() {
+            onlineWanted = false
+        }
 
         private val UNSET_TRACK = TrackInfo(Long.MIN_VALUE, "", "", "", Long.MIN_VALUE)
 

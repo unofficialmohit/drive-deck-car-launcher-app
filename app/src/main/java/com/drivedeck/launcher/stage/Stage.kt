@@ -14,6 +14,8 @@ enum class StageId(val dockIndex: Int) {
     OFFLINE_MAPS(4), // lives under Settings
     FAVOURITES(4),   // lives under Settings
     TRIPS(4),        // opened from the Settings tile
+    PLUGINS(1),      // replaces Map in the dock when a plugin is installed
+    PLUGIN(1),       // one plugin, opened from the Plugins grid
 }
 
 /**

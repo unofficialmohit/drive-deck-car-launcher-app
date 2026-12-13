@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plugin_name">Online songs</string>
+    <string name="plugin_description">Search and play Hindi, Punjabi and English songs online (JioSaavn, YouTube Music, Audius). Downloads, lyrics and a play queue.</string>
+</resources>

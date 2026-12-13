@@ -37,6 +37,8 @@ import com.drivedeck.launcher.music.BluetoothMusicController
 import com.drivedeck.launcher.music.LibraryState
 import com.drivedeck.launcher.music.MusicController
 import com.drivedeck.launcher.music.MusicControls
+import com.drivedeck.plugin.api.OnlineSource
+import com.drivedeck.plugin.api.OnlineTrack
 import com.drivedeck.launcher.music.MusicLibrary
 import com.drivedeck.launcher.music.MusicSort
 import com.drivedeck.launcher.settings.SettingsRepository
@@ -106,6 +108,7 @@ class DriveService : Service() {
             onPlaybackStarted = { onBluetoothPlaybackStarted() },
         ).apply {
             onBeforeMediaKeyDispatch = { music.setRedirectActive(true) }
+            onStreamingStarted = { onPhoneStreamingStarted() }
         }
         btMusic.isLocalPlaying = { music.isActivePlayback }
         music.transportRedirect = object : MusicController.TransportRedirect {
@@ -160,7 +163,8 @@ class DriveService : Service() {
                     music.onScreenOff()
                     stopGps()
                     tripRecorder.reset()
-                    TripStore.flush(SystemClock.elapsedRealtime())
+                    sinkHandler.removeCallbacksAndMessages(null)
+        TripStore.flush(SystemClock.elapsedRealtime())
                     publish()
                 }
                 Intent.ACTION_SCREEN_ON -> {
@@ -221,9 +225,7 @@ class DriveService : Service() {
 
     private val controls = object : MusicControls {
         override fun playPause() {
-            resumeBtOnReady = false
             if (audioSource == AudioSource.BLUETOOTH) {
-                btPausedBySwitch = false
                 btMusic.playPause()
             } else {
                 localSelected = true
@@ -258,9 +260,7 @@ class DriveService : Service() {
 
         override fun playTrack(id: Long) {
             localSelected = true
-            if (audioSource != AudioSource.LOCAL) {
-                switchAudioSource(AudioSource.LOCAL, autoResumeBt = false)
-            }
+            switchAudioSource(AudioSource.LOCAL, resumeLocal = false)
             music.playTrack(id)
         }
 
@@ -271,18 +271,59 @@ class DriveService : Service() {
         override fun setAudioSource(source: AudioSource) {
             if (source == AudioSource.BLUETOOTH && !btEnabled) return
             localSelected = source == AudioSource.LOCAL
-            if (source == audioSource) {
-                if (source == AudioSource.BLUETOOTH) {
-                    btMusic.refresh()
-                    tryStartBluetoothStreaming()
-                }
+            if (source == AudioSource.LOCAL && music.isOnline) {
+                // Local tab: back to the library; the online queue waits for the Online tab.
+                val play = if (audioSource == AudioSource.LOCAL) music.isActivePlayback else resumeLocalOnReturn
+                switchAudioSource(AudioSource.LOCAL, resumeLocal = false)
+                music.selectLibrary(play)
+                onMusicChanged()
                 return
             }
-            switchAudioSource(source, autoResumeBt = source == AudioSource.BLUETOOTH)
+            if (source == audioSource) {
+                if (source == AudioSource.BLUETOOTH) btMusic.refresh()
+                return
+            }
+            switchAudioSource(source)
             onMusicChanged()
         }
 
         override fun bluetoothArt() = btMusic.currentArt
+
+        override fun playOnline(queue: List<OnlineTrack>, start: Int, source: OnlineSource) {
+            localSelected = true
+            switchAudioSource(AudioSource.LOCAL, resumeLocal = false)
+            music.playOnline(queue, start, source)
+        }
+
+        override fun addToOnlineQueue(tracks: List<OnlineTrack>, playNext: Boolean) = music.addToOnlineQueue(tracks, playNext)
+        override fun onlineQueue() = music.onlineQueue()
+        override fun onlineIndex() = music.onlineIndex()
+        override fun playOnlineAt(index: Int) {
+            localSelected = true
+            switchAudioSource(AudioSource.LOCAL, resumeLocal = false)
+            music.playOnlineAt(index)
+        }
+        override fun removeFromOnlineQueue(index: Int) = music.removeFromOnlineQueue(index)
+        override fun onlineTrack() = music.onlineTrack()
+        override fun onlineSource() = music.onlineSource()
+        override fun stopOnline() = music.stopOnline()
+        override fun selectOnline(): Boolean {
+            if (!music.hasOnlineQueue) return false
+            // Keep the sound going if something was playing (Bluetooth: the phone isn't told).
+            val play = if (audioSource == AudioSource.LOCAL) music.isActivePlayback else activeIsPlaying() || resumeLocalOnReturn
+            localSelected = true
+            switchAudioSource(AudioSource.LOCAL, resumeLocal = false)
+            music.selectOnline(play)
+            onMusicChanged()
+            return true
+        }
+
+        override fun setPluginAudio(active: Boolean) {
+            if (pluginAudio == active) return
+            pluginAudio = active
+            if (active) music.pause()
+            applySinkOutput()
+        }
     }
 
     /** Rescans when MediaStore changes (e.g. a USB stick with music is inserted). */
@@ -358,8 +399,9 @@ class DriveService : Service() {
 
     private var btEnabled = false
     private var btWasConnected = false
-    private var btPausedBySwitch = false
-    private var resumeBtOnReady = false
+
+    /** Local music was playing when you switched to Bluetooth: it carries on when you come back. */
+    private var resumeLocalOnReturn = false
 
     /** Settings → Bluetooth music: start/stop listening to phones entirely. */
     private fun applyBluetoothSetting(enabled: Boolean) {
@@ -367,11 +409,11 @@ class DriveService : Service() {
         btEnabled = enabled
         if (enabled) {
             btMusic.start()
+            applySinkOutput()
         } else {
+            sinkHandler.removeCallbacksAndMessages(null)
             btMusic.release()
             btWasConnected = false
-            btPausedBySwitch = false
-            resumeBtOnReady = false
             btMusic.btSourceSelected = false
             if (audioSource == AudioSource.BLUETOOTH) {
                 audioSource = AudioSource.LOCAL
@@ -381,59 +423,64 @@ class DriveService : Service() {
         onMusicChanged()
     }
 
-    private fun switchAudioSource(source: AudioSource, autoResumeBt: Boolean, refreshBt: Boolean = true) {
+    /*
+     * Audio source rules. The phone only ever gets a command from a button you
+     * press (play/pause, next, previous, seek). Switching source, connecting,
+     * or the phone starting/stopping by itself sends it nothing.
+     *
+     *  Bluetooth: local music stops and whatever the phone sends is heard; a
+     *             silent phone stays silent until you press play.
+     *  Local:     the phone is left as it is; local music carries on if it was
+     *             playing when you switched to Bluetooth.
+     */
+    private fun switchAudioSource(source: AudioSource, resumeLocal: Boolean = true) {
+        if (source == audioSource) return
         audioSource = source
         btMusic.btSourceSelected = source == AudioSource.BLUETOOTH
         if (source == AudioSource.BLUETOOTH) {
+            resumeLocalOnReturn = music.isActivePlayback
             music.pause()
             music.setRedirectActive(true)
-            if (refreshBt) btMusic.refresh()
-            if (autoResumeBt) {
-                tryStartBluetoothStreaming()
-            } else {
-                resumeBtOnReady = false
-            }
+            btMusic.refresh()
+            applySinkOutput() // the unit plays whatever the phone is sending
         } else {
-            resumeBtOnReady = false
-            btPausedBySwitch = btMusic.isPlaying
-            btMusic.pause()
+            applySinkOutput() // the unit stops reading the phone's stream; the phone isn't told
             music.setRedirectActive(false)
+            if (resumeLocal && resumeLocalOnReturn) music.play()
+            resumeLocalOnReturn = false
         }
     }
 
-    private fun tryStartBluetoothStreaming() {
-        if (btMusic.isPlaying) {
-            btPausedBySwitch = false
-            resumeBtOnReady = false
-            return
-        }
-        when {
-            btMusic.startStreamingIfReady() -> {
-                btPausedBySwitch = false
-                resumeBtOnReady = false
-            }
-            btPausedBySwitch -> {
-                btMusic.play()
-                btPausedBySwitch = false
-                resumeBtOnReady = false
-            }
-            else -> resumeBtOnReady = true
-        }
+    private val sinkHandler = Handler(Looper.getMainLooper())
+    private val reapplySink = Runnable { applySinkOutput() }
+
+    /** Phone audio is heard exactly while the Bluetooth source is selected. */
+    private fun applySinkOutput() {
+        if (!btEnabled) return
+        // A plugin's video is playing: keep the phone's stream silent on the unit (the phone isn't told).
+        btMusic.setSinkOutput(audioSource == AudioSource.BLUETOOTH && !pluginAudio)
     }
 
+    /** A plugin plays its own sound (video). */
+    private var pluginAudio = false
+
+    /**
+     * A new stream from the phone: the unit's Bluetooth stack starts playing it
+     * by itself. On Local, switch that straight off again (and once more a
+     * moment later, after the stack has settled).
+     */
+    private fun onPhoneStreamingStarted() {
+        if (!btEnabled || audioSource == AudioSource.BLUETOOTH && !pluginAudio) return
+        applySinkOutput()
+        sinkHandler.removeCallbacks(reapplySink)
+        sinkHandler.postDelayed(reapplySink, 400L)
+    }
+
+    /** The phone started playing (its own play button, or ours). Only follows it on screen when local isn't in use. */
     private fun onBluetoothPlaybackStarted() {
         if (!btEnabled) return
-        if (audioSource != AudioSource.BLUETOOTH && (music.isActivePlayback || localSelected)) {
-            onMusicChanged()
-            return
-        }
-        btPausedBySwitch = false
-        resumeBtOnReady = false
-        if (audioSource != AudioSource.BLUETOOTH) {
-            audioSource = AudioSource.BLUETOOTH
-            btMusic.btSourceSelected = true
-            music.pause()
-            music.setRedirectActive(true)
+        if (audioSource != AudioSource.BLUETOOTH && !music.isActivePlayback && !localSelected) {
+            switchAudioSource(AudioSource.BLUETOOTH)
         }
         onMusicChanged()
     }
@@ -441,25 +488,19 @@ class DriveService : Service() {
     private fun onBluetoothChanged() {
         if (!btEnabled) return
         val wasConnected = btWasConnected
-        val connected = btMusic.isConnected || btMusic.hasActiveSession()
+        val connected = btMusic.isConnected
         btWasConnected = connected
+        if (connected && !wasConnected) {
+            // Topway's own service resets the unit's playback on every connect: set ours again after it.
+            sinkHandler.removeCallbacks(reapplySink)
+            sinkHandler.postDelayed(reapplySink, 1_500L)
+        }
         if (!connected && wasConnected && audioSource == AudioSource.BLUETOOTH) {
-            audioSource = AudioSource.LOCAL
-            btMusic.btSourceSelected = false
-            btPausedBySwitch = false
-            resumeBtOnReady = false
-            music.setRedirectActive(false)
+            // Phone gone: back to local, without starting anything.
+            switchAudioSource(AudioSource.LOCAL, resumeLocal = false)
         } else if (connected && !wasConnected && audioSource == AudioSource.LOCAL && !music.isActivePlayback && !localSelected) {
-            // Phone just connected and nothing local is playing: show (and control) the phone's music.
-            switchAudioSource(AudioSource.BLUETOOTH, autoResumeBt = false, refreshBt = false)
-        } else if (audioSource == AudioSource.BLUETOOTH && resumeBtOnReady) {
-            if (btMusic.isPlaying) {
-                resumeBtOnReady = false
-                btPausedBySwitch = false
-            } else if (btMusic.startStreamingIfReady()) {
-                resumeBtOnReady = false
-                btPausedBySwitch = false
-            }
+            // Phone just connected and nothing local is in use: show (and control) the phone.
+            switchAudioSource(AudioSource.BLUETOOTH)
         }
         onMusicChanged()
     }
@@ -658,6 +699,9 @@ class DriveService : Service() {
             btNeedsNotificationAccess = btMusic.isConnected &&
                 !btMusic.hasLiveMediaData() &&
                 !btMusic.hasNotificationAccess(),
+            onlineRevision = music.onlineRevision,
+            onlineActive = !isBt && music.isOnline,
+            hasOnlineQueue = music.hasOnlineQueue,
         )
     }
 
@@ -743,6 +787,7 @@ class DriveService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val GPS_INTERVAL_MS = 1_000L
         private const val RESCAN_DEBOUNCE_MS = 3_000L
+        /** Give the Bluetooth stack a moment to start the phone's audio on its own. */
 
         /** Starts (or refreshes) the service. Call while the UI is visible. */
         fun start(context: Context) {

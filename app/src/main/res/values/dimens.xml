@@ -39,7 +39,7 @@
     <dimen name="map_button">48dp</dimen>
     <dimen name="fav_cell_width">72dp</dimen>
     <dimen name="fav_icon">36dp</dimen>
-    <dimen name="settings_tile_h">120dp</dimen>
+    <dimen name="plugin_tile_h">160dp</dimen> <!-- same as a Settings tile row (CappedRow max) -->
     <dimen name="tile_chip">40dp</dimen>
     <dimen name="tile_chip_pad">8dp</dimen>
 </resources>

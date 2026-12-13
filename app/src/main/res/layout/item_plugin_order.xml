@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings → Display → Plugin order: one installed plugin with move up / down. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minHeight="@dimen/touch_target"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/row_padding"
+    android:paddingEnd="@dimen/row_padding">
+
+    <TextView
+        android:id="@+id/order_pos"
+        style="@style/Deck.Text.Small"
+        android:layout_width="28dp"
+        android:layout_height="wrap_content"
+        android:fontFeatureSettings="tnum"
+        android:textColor="@color/text_secondary" />
+
+    <ImageView
+        android:id="@+id/order_icon"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginEnd="14dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/order_name"
+        style="@style/Deck.Text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textSize="@dimen/text_body" />
+
+    <ImageView
+        android:id="@+id/order_up"
+        android:layout_width="52dp"
+        android:layout_height="48dp"
+        android:background="@drawable/bg_pill_ghost"
+        android:contentDescription="@string/plg_move_up"
+        android:rotation="180"
+        android:scaleType="center"
+        android:soundEffectsEnabled="false"
+        android:src="@drawable/ic_chevron_down" />
+
+    <ImageView
+        android:id="@+id/order_down"
+        android:layout_width="52dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="10dp"
+        android:background="@drawable/bg_pill_ghost"
+        android:contentDescription="@string/plg_move_down"
+        android:scaleType="center"
+        android:soundEffectsEnabled="false"
+        android:src="@drawable/ic_chevron_down" />
+</LinearLayout>

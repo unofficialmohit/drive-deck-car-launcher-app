@@ -1,0 +1,83 @@
+name: YouTube engine pack
+
+# Builds the YouTube plugin's NewPipe engine (yt-engine module) as a downloadable pack
+# whenever NewPipeExtractor publishes a new release. "Update sources" in the plugin's
+# settings downloads it, tests it and switches to it, so YouTube fixes reach the head
+# unit without rebuilding or reinstalling any APK.
+#
+# Release tag: yt-engine-<NewPipeExtractor tag> (e.g. yt-engine-v0.27.2), assets:
+#   yt-engine.jar   dex code (engine + NewPipeExtractor + its libraries)
+#   yt-engine.json  {"api","newpipe","build","class","sha256","size"}
+#
+# If a NewPipeExtractor release changes its API, the build fails here: adapt
+# yt-engine/src/main/java/com/drivedeck/ytengine/NewPipeEngine.java (the Engine
+# interface itself must not change).
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # daily
+  workflow_dispatch:
+    inputs:
+      newpipe_version:
+        description: "NewPipeExtractor tag, e.g. v0.27.2 (empty = latest release)"
+        required: false
+        default: ""
+      force:
+        description: "Rebuild even if a pack for this version exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pick NewPipeExtractor version
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v="${{ inputs.newpipe_version }}"
+          [ -n "$v" ] || v=$(gh api repos/TeamNewPipe/NewPipeExtractor/releases/latest --jq .tag_name)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "yt-engine-$v" >/dev/null 2>&1 && [ "${{ inputs.force }}" != "true" ]; then
+            echo "Pack for $v already published."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 17
+        if: steps.v.outputs.skip != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        if: steps.v.outputs.skip != 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build engine pack
+        if: steps.v.outputs.skip != 'true'
+        run: ./gradlew :yt-engine:enginePack -PnewpipeVersion=${{ steps.v.outputs.version }} -PpackBuild=${{ github.run_number }}
+
+      - name: Publish
+        if: steps.v.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v="${{ steps.v.outputs.version }}"
+          tag="yt-engine-$v"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "YouTube engine: NewPipeExtractor $v" \
+              --notes "Engine pack for the DriveDeck YouTube plugin (Settings → Update sources). Built from ${GITHUB_SHA::7}." \
+              --latest=false
+          fi
+          gh release upload "$tag" yt-engine/build/enginepack/yt-engine.jar yt-engine/build/enginepack/yt-engine.json --clobber

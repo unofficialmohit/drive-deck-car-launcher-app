@@ -35,16 +35,94 @@
                 android:contentDescription="@string/music_show_list"
                 android:src="@drawable/ic_queue" />
 
-            <ImageButton
-                android:id="@+id/music_lyrics"
-                style="@style/Deck.MapButton"
+            <!-- Right-hand buttons: visualizer (when a visualizer plugin is installed),
+                 then lyrics (local music only). Hidden ones collapse to the right. -->
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:layout_gravity="end|center_vertical"
-                android:contentDescription="@string/music_lyrics"
-                android:src="@drawable/ic_lyrics"
-                android:visibility="invisible" />
+                android:orientation="horizontal">
+
+                <!-- Online tab: open the online-songs plugin to pick something else -->
+                <ImageButton
+                    android:id="@+id/music_online_browse"
+                    style="@style/Deck.MapButton"
+                    android:layout_marginEnd="8dp"
+                    android:contentDescription="@string/music_online_browse"
+                    android:src="@drawable/ic_browse"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/music_visualizer"
+                    style="@style/Deck.MapButton"
+                    android:contentDescription="@string/music_visualizer"
+                    android:src="@drawable/ic_visualizer"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/music_lyrics"
+                    style="@style/Deck.MapButton"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@string/music_lyrics"
+                    android:src="@drawable/ic_lyrics"
+                    android:visibility="gone" />
+            </LinearLayout>
         </FrameLayout>
 
+        <!-- Online tab before any online song was chosen -->
         <LinearLayout
+            android:id="@+id/music_online_empty"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="@dimen/row_padding"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/music_online_icon"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:layout_marginBottom="18dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_browse" />
+
+            <TextView
+                style="@style/Deck.Text.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/music_online_empty_title" />
+
+            <TextView
+                style="@style/Deck.Text.Small"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:maxWidth="420dp"
+                android:text="@string/music_online_empty_text"
+                android:textColor="@color/text_secondary" />
+
+            <TextView
+                android:id="@+id/music_online_pick"
+                style="@style/Deck.Text.Label"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/touch_target"
+                android:layout_marginTop="22dp"
+                android:background="@drawable/bg_pill_ghost"
+                android:gravity="center"
+                android:minWidth="140dp"
+                android:paddingStart="28dp"
+                android:paddingEnd="28dp"
+                android:text="@string/music_online_pick"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/music_content"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"

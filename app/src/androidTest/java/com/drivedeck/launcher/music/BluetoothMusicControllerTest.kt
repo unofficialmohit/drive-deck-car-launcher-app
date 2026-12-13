@@ -139,6 +139,7 @@ class BluetoothMusicControllerTest {
             p.isActive = true
             phone = p
             val c = BluetoothMusicController(context, onChanged = {}, onPlaybackStarted = { started++ })
+            c.assumeConnectedForTest()
             c.attachBrowserController(android.support.v4.media.session.MediaControllerCompat(context, p.sessionToken))
             bt = c
         }
@@ -173,13 +174,13 @@ class BluetoothMusicControllerTest {
     }
 
     @Test
-    fun blankMetadataTitleFallsBackToDisplayTitleAndQueue_andStartStreamingIfReadyResumesPausedSession() {
+    fun blankMetadataTitleFallsBackToDisplayTitleAndQueue_andPausedPhoneIsNotStarted() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         var phone: android.support.v4.media.session.MediaSessionCompat? = null
         var bt: BluetoothMusicController? = null
         val events = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val latch = java.util.concurrent.CountDownLatch(2)
+        val latch = java.util.concurrent.CountDownLatch(1)
 
         instrumentation.runOnMainSync {
             val p = android.support.v4.media.session.MediaSessionCompat(context, "FakePhoneFallback")
@@ -222,6 +223,7 @@ class BluetoothMusicControllerTest {
             phone = p
 
             val c = BluetoothMusicController(context, onChanged = {}, onPlaybackStarted = {})
+            c.assumeConnectedForTest()
             c.attachBrowserController(android.support.v4.media.session.MediaControllerCompat(context, p.sessionToken))
             bt = c
         }
@@ -230,7 +232,8 @@ class BluetoothMusicControllerTest {
             val c = bt!!
             assertEquals("Tum Hi Ho", c.currentTrack?.title)
             assertEquals("Arijit Singh", c.currentTrack?.artist)
-            assertEquals(true, c.startStreamingIfReady())
+            // A paused phone isn't streaming (nothing may start it but a button press).
+            assertEquals(false, c.isPhoneStreaming())
 
             // When playback state is NONE, playPause() must dispatch KEYCODE_MEDIA_PLAY_PAUSE.
             phone!!.setPlaybackState(
@@ -243,7 +246,7 @@ class BluetoothMusicControllerTest {
         instrumentation.runOnMainSync { bt!!.playPause() }
 
         assert(latch.await(3, java.util.concurrent.TimeUnit.SECONDS))
-        assert(events.contains("play"))
+        assertFalse(events.contains("play"))
         assert(events.contains("key:${android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE}"))
 
         instrumentation.runOnMainSync {

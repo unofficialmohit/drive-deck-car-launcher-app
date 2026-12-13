@@ -55,4 +55,27 @@ class ThemesTest {
         assertTrue(Themes.palette(AppTheme.TIME_BASED, false, day, night, day).isLight)
         assertEquals(Themes.NIGHT_SKY, Themes.palette(AppTheme.TIME_BASED, false, day, night, 21 * 60))
     }
+
+    /** Every theme, at every time of day, keeps text and accents readable. */
+    @Test fun allThemesStayReadable() {
+        fun cr(a: Int, b: Int): Double {
+            val x = Themes.luminance(a)
+            val y = Themes.luminance(b)
+            return (maxOf(x, y) + 0.05) / (minOf(x, y) + 0.05)
+        }
+        fun check(name: String, c: Palette.Colors) {
+            assertTrue("$name primary", cr(c.textPrimary, c.background) >= 7.0)
+            assertTrue("$name secondary", cr(c.textSecondary, c.background) >= 4.5)
+            assertTrue("$name muted", cr(c.textMuted, c.background) >= 3.0)
+            assertTrue("$name accent", cr(c.accent, c.background) >= 3.0)
+            for (speed in intArrayOf(c.jade, c.glacier, c.ember, c.signal)) {
+                assertTrue("$name speed colour", cr(speed, c.background) >= 3.0)
+            }
+        }
+        for (t in AppTheme.values()) {
+            for (pure in listOf(false, true)) {
+                for (m in 0 until 24 * 60 step 10) check("$t pure=$pure @$m", Themes.palette(t, pure, day, night, m))
+            }
+        }
+    }
 }

@@ -125,6 +125,8 @@ androidComponents {
 }
 
 dependencies {
+    // Plugin contract shared with the separate plugin APKs (see :plugin-api).
+    implementation(project(":plugin-api"))
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("androidx.media:media:1.7.0")
@@ -139,4 +141,10 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core-ktx:1.6.1")
+}
+
+// CI reads this to name the launcher's release tag.
+tasks.register("printVersionName") {
+    val v = baseVersionName
+    doLast { println(v) }
 }

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_plugin"
+        android:label="@string/plugin_name">
+
+        <!-- How DriveDeck finds this plugin. The service itself does nothing. -->
+        <service
+            android:name=".PluginService"
+            android:exported="true"
+            android:icon="@drawable/ic_plugin"
+            android:label="@string/plugin_name">
+            <intent-filter>
+                <action android:name="com.drivedeck.launcher.PLUGIN" />
+            </intent-filter>
+            <meta-data
+                android:name="com.drivedeck.plugin.ENTRY"
+                android:value="com.drivedeck.plugin.compass.CompassPlugin" />
+            <meta-data
+                android:name="com.drivedeck.plugin.API"
+                android:value="1" />
+            <meta-data
+                android:name="com.drivedeck.plugin.DESCRIPTION"
+                android:resource="@string/plugin_description" />
+        </service>
+    </application>
+</manifest>

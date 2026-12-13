@@ -84,6 +84,10 @@ class BluetoothMusicController(
     private var a2dpSinkProxy: BluetoothProfile? = null
     private var avrcpProxy: BluetoothProfile? = null
 
+    /** Last A2DP sink playing state: the phone is sending audio (heard or not). */
+    private var a2dpStreaming = false
+
+
     /** True while Bluetooth is the selected audio source in DriveService. */
     var btSourceSelected: Boolean = false
 
@@ -152,6 +156,7 @@ class BluetoothMusicController(
 
     fun release() {
         activityHandler.removeCallbacksAndMessages(null)
+        connectionHandler.removeCallbacksAndMessages(null)
         BluetoothNotificationListener.onStateChanged = null
         if (receiverRegistered) {
             try {
@@ -180,32 +185,45 @@ class BluetoothMusicController(
 
     // ------------------------------------------------------------------ transport
 
-    /** Starts playback if the attached session already has a track or paused stream ready. */
-    fun startStreamingIfReady(): Boolean {
-        if (isPlaying) return true
-        val compat = browserController
-        if (compat != null) {
-            val state = compat.playbackState?.state
-            if (currentTrack != null ||
-                state == PlaybackStateCompat.STATE_PAUSED ||
-                state == PlaybackStateCompat.STATE_STOPPED
-            ) {
-                play()
-                return true
-            }
+    /**
+     * The phone is playing something (a song, Instagram, a video): the A2DP
+     * sink reports a stream, or the phone's session says playing.
+     */
+    fun isPhonePlaying(): Boolean {
+        if (!isConnected) return false
+        if (a2dpStreaming || sinkReportsPlaying()) return true
+        if (trackEventMode) return false // the session's state is stale on these units
+        return isPlaying
+    }
+
+    /** The phone started sending audio (a new A2DP stream). */
+    var onStreamingStarted: (() -> Unit)? = null
+
+    /**
+     * Turns the unit's playback of the phone's audio on or off, without sending
+     * the phone anything: the phone keeps playing, the unit just stops (or
+     * starts) reading its stream. Topway's Bluetooth stack listens for this
+     * broadcast (A2dpSinkStateMachine: playCmd 1 = render the stream if one is
+     * running, 0 = stop rendering). Other units have no receiver: a no-op.
+     */
+    fun setSinkOutput(on: Boolean) {
+        runCatching { context.sendBroadcast(Intent(ACTION_TW_SINK_CMD).putExtra("playCmd", if (on) 1 else 0)) }
+    }
+
+    /** The phone is sending audio (the A2DP sink reports a stream), whether or not it's audible. */
+    fun isPhoneStreaming(): Boolean = isConnected && (a2dpStreaming || sinkReportsPlaying())
+
+    /** BluetoothA2dpSink.isA2dpPlaying(device): hidden API, read by reflection. */
+    private fun sinkReportsPlaying(): Boolean = try {
+        val proxy = a2dpSinkProxy
+        val device = proxy?.connectedDevices?.firstOrNull()
+        if (proxy == null || device == null) {
+            false
+        } else {
+            proxy.javaClass.getMethod("isA2dpPlaying", BluetoothDevice::class.java).invoke(proxy, device) as? Boolean ?: false
         }
-        val sys = activeSysController
-        if (sys != null) {
-            val state = sys.playbackState?.state
-            if (currentTrack != null ||
-                state == PlaybackState.STATE_PAUSED ||
-                state == PlaybackState.STATE_STOPPED
-            ) {
-                play()
-                return true
-            }
-        }
-        return false
+    } catch (_: Throwable) {
+        false
     }
 
     fun playPause() {
@@ -377,6 +395,8 @@ class BluetoothMusicController(
             }
         }
         if (title.isBlank() && artist.isBlank()) return // first, empty answer from the phone
+        if (!isConnected) refreshConnectionState()
+        if (!isConnected) return // stale broadcast after the phone left
         trackEventMode = true
         startActivityPoll()
         saveLastSong(title.trim(), artist.trim(), album.trim())
@@ -394,7 +414,6 @@ class BluetoothMusicController(
             setPlayingEstimated(phoneAudioActive())
             notifyIfStarted(wasPlaying)
         }
-        if (!isConnected) isConnected = true
         onChanged()
     }
 
@@ -481,11 +500,12 @@ class BluetoothMusicController(
             }
         }
         if (meta == null && state == null) return
+        if (!isConnected) refreshConnectionState()
+        if (!isConnected) return
         trackEventMode = true
         meta?.let { applySysMetadata(it, fromTrackEvent = true) }
         val wasPlaying = isPlaying
         state?.let { applySysPlaybackState(it, fromTrackEvent = true) }
-        if (!isConnected) isConnected = true
         notifyIfStarted(wasPlaying)
         onChanged()
     }
@@ -503,6 +523,12 @@ class BluetoothMusicController(
                 return
             }
             if (intent?.action == ACTION_A2DP_SINK_PLAYING_STATE) {
+                // BluetoothA2dpSink.STATE_PLAYING = 10: the phone is sending audio.
+                val streaming = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == 10
+                if (streaming != a2dpStreaming) {
+                    a2dpStreaming = streaming
+                    if (streaming) onStreamingStarted?.invoke()
+                }
                 if (positionEstimated) {
                     val wasPlaying = isPlaying
                     // BluetoothA2dpSink.STATE_PLAYING = 10, STATE_NOT_PLAYING = 11
@@ -530,12 +556,29 @@ class BluetoothMusicController(
                         resetBrowserDiscovery()
                     }
                     requestProfileProxies()
-                    refreshConnectionState()
+                    // The phone's own "disconnected" news wins: profiles report it a
+                    // moment later, so polling them right now still says "connected".
+                    val dev: BluetoothDevice? = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                    val gone = intent.action == BluetoothDevice.ACTION_ACL_DISCONNECTED ||
+                        intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1) == BluetoothProfile.STATE_DISCONNECTED &&
+                        intent.action != BluetoothAdapter.ACTION_STATE_CHANGED
+                    if (gone && isConnected && (dev == null || connectedAddress == null || dev.address == connectedAddress)) {
+                        updateConnection(connected = false, name = null)
+                    } else {
+                        refreshConnectionState()
+                    }
                     refreshSessionSources()
+                    // Profiles settle within a second or two: look again then.
+                    connectionHandler.removeCallbacks(recheck)
+                    connectionHandler.postDelayed(recheck, 1_000L)
+                    connectionHandler.postDelayed(recheck, 3_000L)
                 }
             }
         }
     }
+
+    private val connectionHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recheck = Runnable { refreshConnectionState() }
 
     private val profileListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -590,6 +633,10 @@ class BluetoothMusicController(
                 connected = true
                 name = proxyDevice.name
                 connectedAddress = proxyDevice.address
+            } else if (a2dpSinkProxy != null || avrcpProxy != null) {
+                // The profile proxies list live devices: empty means disconnected. (The
+                // adapter-wide state below can lag behind a disconnect.)
+                connected = false
             } else {
                 val sinkState = try {
                     adapter.getProfileConnectionState(PROFILE_A2DP_SINK)
@@ -604,9 +651,9 @@ class BluetoothMusicController(
                 // Not BluetoothProfile.A2DP: that is the *source* role (this unit sending
                 // audio to a speaker/headset), which must not count as "phone connected".
                 connected = sinkState == BluetoothProfile.STATE_CONNECTED ||
-                    avrcpState == BluetoothProfile.STATE_CONNECTED ||
-                    activeSysController != null ||
-                    browserController != null
+                    avrcpState == BluetoothProfile.STATE_CONNECTED
+                // Never the media sessions: the Bluetooth stack's media service stays
+                // up (with the last song) after the phone disconnects.
             }
         } catch (_: SecurityException) {
         }
@@ -616,12 +663,27 @@ class BluetoothMusicController(
 
     private fun updateConnection(connected: Boolean, name: String?) {
         val changed = connected != isConnected || name != deviceName
+        val justConnected = connected && !isConnected
         isConnected = connected
         deviceName = name
-        if (!connected && activeSysController == null && browserController == null) {
+        if (!connected) {
+            // Phone gone: forget its song, even if a media session still holds it.
+            activityHandler.removeCallbacks(activityPoll)
             clearTrackState()
             trackEventMode = false
             positionEstimated = false
+            a2dpStreaming = false
+        }
+        if (justConnected) {
+            // Sessions were ignored while no phone was connected: read them now.
+            activityHandler.post {
+                if (!isConnected) return@post
+                browserController?.let {
+                    applyCompatMetadata(it.metadata, it.queue, it.playbackState)
+                    applyCompatPlaybackState(it.playbackState)
+                }
+                refreshSessionSources()
+            }
         }
         if (changed) onChanged()
     }
@@ -685,7 +747,9 @@ class BluetoothMusicController(
 
     private fun pickSystemSession(controllers: List<MediaController>) {
         unwatchSysCandidates()
-        val candidates = controllers.filter { it.packageName != context.packageName }
+        val candidates = controllers.filter {
+            it.packageName != context.packageName && (isConnected || !isBluetoothPackage(it.packageName))
+        }
         val attachedToken = activeSysController?.sessionToken
         val allowExternal = isConnected || btSourceSelected
         val chosen = candidates.firstOrNull { isBluetoothPackage(it.packageName) && isSessionPlaying(it) }
@@ -723,7 +787,6 @@ class BluetoothMusicController(
             chosen.registerCallback(sysCallback)
             applySysMetadata(chosen.metadata, chosen.queue, chosen.playbackState)
             applySysPlaybackState(chosen.playbackState)
-            if (!isConnected && isBluetoothPackage(chosen.packageName)) isConnected = true
             notifyIfStarted(wasPlaying)
             onChanged()
         } else if (browserController == null) {
@@ -873,6 +936,11 @@ class BluetoothMusicController(
      * cover and play state now, and every change after (next song, pause…).
      * Internal so the on-device test can drive it with a fake "phone" session.
      */
+    /** On-device tests: act as if a phone were connected over Bluetooth. */
+    internal fun assumeConnectedForTest() {
+        isConnected = true
+    }
+
     internal fun attachBrowserController(controller: MediaControllerCompat) {
         browserController?.let { try { it.unregisterCallback(compatCallback) } catch (_: Exception) {} }
         browserController = controller
@@ -880,7 +948,6 @@ class BluetoothMusicController(
         applyCompatMetadata(controller.metadata, controller.queue, controller.playbackState)
         val wasPlaying = isPlaying
         applyCompatPlaybackState(controller.playbackState)
-        if (!isConnected) isConnected = true
         notifyIfStarted(wasPlaying)
         onChanged()
     }
@@ -982,6 +1049,7 @@ class BluetoothMusicController(
         state: PlaybackStateCompat? = null,
     ) {
         if (trackEventMode) return // AVRCP track events own the song info
+        if (!isConnected) return // the Bluetooth media service keeps the last phone's song
         val activeId = state?.activeQueueItemId ?: MediaSessionCompat.QueueItem.UNKNOWN_ID.toLong()
         val queueItem = queue?.firstOrNull { it.queueId == activeId } ?: queue?.firstOrNull()
         val queueDesc = queueItem?.description
@@ -1054,6 +1122,7 @@ class BluetoothMusicController(
 
     private fun applyCompatPlaybackState(state: PlaybackStateCompat?) {
         if (trackEventMode) return // the empty AVRCP session reports a stale state
+        if (!isConnected) return
         if (state == null) {
             isPlaying = false
             return
@@ -1116,6 +1185,8 @@ class BluetoothMusicController(
         private const val MAX_ART_PX = 256
         /** Topway (TW) units: custom broadcast with the phone's song attributes. */
         private const val ACTION_TW_ELEMENT_ATTR = "com.android.getelementattrrsp"
+        /** Topway A2DP sink control: extra "playCmd" 1 = play the phone's stream on the unit, 0 = stop. */
+        private const val ACTION_TW_SINK_CMD = "com.tw.bt.playa2dpsinkcmd"
         private const val ACTION_A2DP_SINK_PLAYING_STATE =
             "android.bluetooth.a2dp-sink.profile.action.PLAYING_STATE_CHANGED"
         /** Hidden AOSP action (AvrcpControllerService.ACTION_TRACK_EVENT), sent with BLUETOOTH permission. */

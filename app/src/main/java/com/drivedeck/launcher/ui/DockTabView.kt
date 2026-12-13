@@ -20,7 +20,7 @@ class DockTabView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : View(context, attrs) {
 
-    private val icon: Drawable?
+    private var icon: Drawable?
     private val iconSize = resources.getDimensionPixelSize(R.dimen.dock_icon)
 
     private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -55,6 +55,18 @@ class DockTabView @JvmOverloads constructor(
         isSoundEffectsEnabled = false
         applyProgress(0f)
     }
+
+    /** Swap the tab's icon (the Map tab becomes Plugins when plugins are installed). */
+    fun setIcon(res: Int) {
+        if (iconRes == res) return
+        iconRes = res
+        icon = androidx.core.content.ContextCompat.getDrawable(context, res)?.mutate()?.also {
+            it.setTint(tintedWith)
+            it.alpha = (140 + (115 * progress)).toInt()
+        }
+        invalidate()
+    }
+    private var iconRes = 0
 
     fun setActive(active: Boolean, animate: Boolean) {
         isSelected = active

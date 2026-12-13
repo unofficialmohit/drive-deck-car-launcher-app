@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- YouTube plugin tile: a rounded screen with a play triangle (tinted by DriveDeck). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M7,5.5 H17 A4.5,4.5 0,0 1,21.5 10 V14 A4.5,4.5 0,0 1,17 18.5 H7 A4.5,4.5 0,0 1,2.5 14 V10 A4.5,4.5 0,0 1,7 5.5 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M10.2,9.2 L14.8,12 L10.2,14.8 Z"
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1"
+        android:strokeLineJoin="round" />
+</vector>

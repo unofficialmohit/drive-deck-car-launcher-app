@@ -13,6 +13,7 @@ import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.drivedeck.launcher.R
 import android.os.PowerManager
 import android.os.SystemClock
 import android.support.v4.media.MediaMetadataCompat
@@ -23,6 +24,8 @@ import androidx.media.AudioAttributesCompat
 import androidx.media.AudioFocusRequestCompat
 import androidx.media.AudioManagerCompat
 import com.drivedeck.launcher.drive.RepeatMode
+import com.drivedeck.plugin.api.OnlineSource
+import com.drivedeck.plugin.api.OnlineTrack
 
 /**
  * Local music playback, owned by DriveService.
@@ -68,6 +71,8 @@ class MusicController(
         private set
 
     private var prepared = false
+    /** start() was called on the prepared source (pause() is only legal after that). */
+    private var started = false
     private var playWhenReady = false
     private var pendingSeekMs = 0L
     private var consecutiveErrors = 0
@@ -76,6 +81,46 @@ class MusicController(
     private var ducked = false
     private var resumeOnFocusGain = false
     private var noisyRegistered = false
+
+    // Online queue: a plugin's songs (see playOnline). It stays (parked) while the
+    // library plays, so the music screen's Online tab can pick it up again.
+    private var onlineItems = ArrayList<OnlineTrack>()
+    private var onlinePos = -1
+    private var onlineActive = false
+    private var parkedPositionMs = 0L
+    private var onlineSource: OnlineSource? = null
+    private val resolvedUrls = HashMap<String, String>()
+    private var loadGen = 0
+    private var queueGen = 0
+    private var fetchingMore = false
+    private var advanceWhenMore = false
+    private var retriedKey: String? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = java.util.concurrent.Executors.newCachedThreadPool { r ->
+        Thread(r, "online-music").apply { isDaemon = true }
+    }
+
+    // The internet went away during an online song: hold the song and its place and
+    // play on once the connection is back, instead of skipping through the queue.
+    private var waitingForNetwork = false
+    private var waitPositionMs = 0L
+    private var unvalidatedWaits = 0
+    /** Last position seen on the online song (a player in error may report 0). */
+    private var lastPositionMs = 0L
+    private val netWatch: NetWatch = NetWatch(context) {
+        main.post { if (waitingForNetwork && netWatch.online()) retryAfterNetwork() }
+    }
+    private val netRetry = Runnable { if (waitingForNetwork) retryAfterNetwork() }
+
+    /** True while a plugin's online queue is the player's source (playing or paused). */
+    val isOnline: Boolean get() = onlineActive
+
+    /** An online queue exists (playing now, or parked while the library plays). */
+    val hasOnlineQueue: Boolean get() = onlineItems.isNotEmpty() && onlinePos >= 0
+
+    /** Changes whenever the online queue or its position changes. */
+    var onlineRevision = 0
+        private set
 
     // Edge-case state (sleep/wake, Bluetooth).
     private var playingWhenScreenOff = false
@@ -218,7 +263,7 @@ class MusicController(
     fun setLibrary(list: List<Track>) {
         tracks = list
         val keep = current
-        if (keep != null && list.none { it.id == keep.id }) {
+        if (keep != null && !keep.isOnline && list.none { it.id == keep.id }) {
             // Current file disappeared (USB stick removed).
             releasePlayer()
             current = null
@@ -268,6 +313,13 @@ class MusicController(
             load(order[0], play = true)
             return
         }
+        if (waitingForNetwork) {
+            // Try now; with no connection it keeps waiting and plays when it's back.
+            playWhenReady = true
+            retryAfterNetwork()
+            notifyChanged()
+            return
+        }
         if (prepared) startPlayback() else playWhenReady = true
         notifyChanged()
     }
@@ -292,6 +344,14 @@ class MusicController(
     fun next() = advance(auto = false)
 
     fun previous() {
+        if (isOnline) {
+            if (positionMs() > RESTART_THRESHOLD_MS || onlinePos <= 0) {
+                seekTo(0)
+                return
+            }
+            moveOnline(onlinePos - 1, play = isActivePlayback)
+            return
+        }
         if (positionMs() > RESTART_THRESHOLD_MS || orderPos <= 0) {
             seekTo(0)
             return
@@ -314,6 +374,7 @@ class MusicController(
     fun playTrack(id: Long) {
         val index = tracks.indexOfFirst { it.id == id }
         if (index < 0) return
+        parkOnline()
         if (shuffle) {
             // Start a fresh shuffle from the chosen track.
             current = tracks[index]
@@ -326,6 +387,7 @@ class MusicController(
     fun toggleShuffle() {
         shuffle = !shuffle
         prefs.edit().putBoolean(K_SHUFFLE, shuffle).apply()
+        if (shuffle && isOnline) shuffleOnlineAfterCurrent()
         rebuildOrder()
         notifyChanged()
     }
@@ -345,7 +407,10 @@ class MusicController(
 
     fun positionMs(): Long {
         val p = player ?: return pendingSeekMs
-        return if (prepared) p.currentPosition.toLong() else pendingSeekMs
+        if (!prepared) return pendingSeekMs
+        val pos = p.currentPosition.toLong()
+        if (onlineActive && pos > 0) lastPositionMs = pos
+        return pos
     }
 
     fun durationMs(): Long {
@@ -356,10 +421,13 @@ class MusicController(
     /** Persist track + position (called on pause, track change and periodically). */
     fun saveProgress() {
         val c = current ?: return
+        if (c.isOnline) return // online songs aren't restored after a restart
         prefs.edit().putLong(K_TRACK, c.id).putLong(K_POSITION, positionMs()).apply()
     }
 
     fun release() {
+        stopWaiting()
+        worker.shutdownNow()
         if (Build.VERSION.SDK_INT >= 23) deviceCallback?.let { audioManager.unregisterAudioDeviceCallback(it) }
         saveProgress()
         pauseInternal(abandonFocus = true)
@@ -371,6 +439,10 @@ class MusicController(
     // ------------------------------------------------------------------ internals
 
     private fun advance(auto: Boolean) {
+        if (isOnline) {
+            advanceOnline(auto)
+            return
+        }
         if (order.isEmpty()) return
         if (auto && repeat == RepeatMode.ONE && prepared) {
             seekTo(0)
@@ -406,22 +478,358 @@ class MusicController(
         prepared = false
         playWhenReady = play
         pendingSeekMs = seekMs
-        val p = player ?: createPlayer().also { player = it }
-        try {
-            p.reset()
-            p.setAudioAttributes(MEDIA_AUDIO_ATTRIBUTES)
-            ensurePcmRoutingEffect(p.audioSessionId)
-            p.setDataSource(context, track.uri)
-            p.prepareAsync()
-        } catch (e: Exception) {
-            releasePlayer()
-            onPlaybackError()
-            return
-        }
+        if (!prepareSource(track)) return
         saveProgress()
         updateMetadata()
         updateSession()
         notifyChanged()
+    }
+
+    /** Points the player at [track] and starts preparing it. False (error handled) on failure. */
+    private fun prepareSource(track: Track): Boolean {
+        val p = player ?: createPlayer().also { player = it }
+        started = false
+        try {
+            p.reset()
+            p.setAudioAttributes(MEDIA_AUDIO_ATTRIBUTES)
+            ensurePcmRoutingEffect(p.audioSessionId)
+            if (track.remoteUrl?.startsWith("http") == true) {
+                p.setDataSource(context, track.uri, HTTP_HEADERS)
+            } else {
+                p.setDataSource(context, track.uri)
+            }
+            p.prepareAsync()
+        } catch (e: Exception) {
+            releasePlayer()
+            onPlaybackError()
+            return false
+        }
+        return true
+    }
+
+    // ------------------------------------------------------------------ online queue
+
+    /** Plays a plugin's online [queue] from [start]; [source] resolves URLs and extends the queue. */
+    fun playOnline(queue: List<OnlineTrack>, start: Int, source: OnlineSource) {
+        if (queue.isEmpty()) return
+        val startKey = queue[start.coerceIn(0, queue.size - 1)].key
+        val seen = HashSet<String>()
+        val items = ArrayList<OnlineTrack>(queue.size)
+        for (t in queue) if (seen.add(t.key)) items += t
+        onlineItems = items
+        onlineSource = source
+        resolvedUrls.clear()
+        queueGen++
+        fetchingMore = false
+        advanceWhenMore = false
+        consecutiveErrors = 0
+        onlinePos = items.indexOfFirst { it.key == startKey }.coerceAtLeast(0)
+        if (!onlineActive) saveProgress() // the library song to come back to
+        onlineActive = true
+        if (shuffle) shuffleOnlineAfterCurrent()
+        setWasPlaying(false) // never resume a local song after a restart because of online play
+        moveOnline(onlinePos, play = true)
+    }
+
+    fun onlineQueue(): List<OnlineTrack> = if (hasOnlineQueue) ArrayList(onlineItems) else emptyList()
+
+    fun onlineIndex(): Int = if (hasOnlineQueue) onlinePos else -1
+
+    fun onlineTrack(): OnlineTrack? = if (isOnline) onlineItems.getOrNull(onlinePos) else null
+
+    fun onlineSource(): OnlineSource? = if (hasOnlineQueue) onlineSource else null
+
+    /** Online tab: continue the online queue where it was left. False if there is none. */
+    fun selectOnline(play: Boolean): Boolean {
+        if (!hasOnlineQueue) return false
+        if (onlineActive) {
+            if (play && !isActivePlayback) play()
+            return true
+        }
+        saveProgress() // the library song, for the way back
+        pauseInternal(abandonFocus = !play)
+        onlineActive = true
+        consecutiveErrors = 0
+        moveOnline(onlinePos.coerceIn(0, onlineItems.size - 1), play, parkedPositionMs)
+        return true
+    }
+
+    /** Local tab: park the online queue and go back to the last library song. */
+    fun selectLibrary(play: Boolean) {
+        if (!onlineActive) return
+        if (!play) pauseInternal(abandonFocus = true)
+        parkOnline()
+        current = null
+        rebuildOrder()
+        val index = tracks.indexOfFirst { it.id == prefs.getLong(K_TRACK, -1L) }
+        if (index >= 0) {
+            orderPos = order.indexOf(index).coerceAtLeast(0)
+            load(index, play = play, seekMs = prefs.getLong(K_POSITION, 0L))
+        } else {
+            pauseInternal(abandonFocus = true)
+            releasePlayer()
+            if (play) play() else notifyChanged()
+        }
+    }
+
+    fun addToOnlineQueue(list: List<OnlineTrack>, playNext: Boolean) {
+        if (!hasOnlineQueue || list.isEmpty()) return
+        val currentKey = onlineItems.getOrNull(onlinePos)?.key
+        val add = list.filter { it.key != currentKey }.distinctBy { it.key }
+        val keys = add.mapTo(HashSet()) { it.key }
+        onlineItems.removeAll { it.key in keys }
+        onlinePos = onlineItems.indexOfFirst { it.key == currentKey }.coerceAtLeast(0)
+        if (playNext) onlineItems.addAll(onlinePos + 1, add) else onlineItems.addAll(add)
+        trimOnline()
+        onlineRevision++
+        notifyChanged()
+    }
+
+    fun playOnlineAt(index: Int) {
+        if (!hasOnlineQueue || index !in onlineItems.indices) return
+        if (!onlineActive) {
+            saveProgress()
+            pauseInternal(abandonFocus = false)
+            onlineActive = true
+        }
+        consecutiveErrors = 0
+        moveOnline(index, play = true)
+    }
+
+    fun removeFromOnlineQueue(index: Int) {
+        if (!hasOnlineQueue || index !in onlineItems.indices || index == onlinePos) return
+        onlineItems.removeAt(index)
+        if (index < onlinePos) onlinePos--
+        onlineRevision++
+        notifyChanged()
+    }
+
+    /** Back to the library: keep the online queue and its position for the Online tab. */
+    private fun parkOnline() {
+        if (!onlineActive) return
+        parkedPositionMs = positionMs()
+        stopWaiting()
+        onlineActive = false
+        loadGen++ // drop a link still being resolved
+        advanceWhenMore = false
+        onlineRevision++
+    }
+
+    /** The plugin that owns the queue was removed or updated: stop using its code. */
+    fun stopOnline() {
+        if (!hasOnlineQueue) return
+        val wasActive = onlineActive
+        stopWaiting()
+        if (wasActive) pause()
+        onlineItems = ArrayList()
+        onlinePos = -1
+        onlineActive = false
+        onlineSource = null
+        resolvedUrls.clear()
+        queueGen++
+        loadGen++
+        fetchingMore = false
+        advanceWhenMore = false
+        onlineRevision++
+        if (wasActive) {
+            current = null
+            releasePlayer()
+        }
+        notifyChanged()
+    }
+
+    private fun moveOnline(pos: Int, play: Boolean, seekMs: Long = 0L) {
+        val item = onlineItems.getOrNull(pos) ?: return
+        stopWaiting()
+        lastPositionMs = seekMs
+        onlinePos = pos
+        onlineRevision++
+        val gen = ++loadGen
+        val known = item.url ?: resolvedUrls[item.key]
+        // Silence the previous song now; the next one may need a moment to resolve.
+        player?.let { p -> if (prepared && started) runCatching { p.pause() } }
+        started = false
+        current = onlineTrackOf(item, known)
+        prepared = false
+        playWhenReady = play
+        pendingSeekMs = seekMs
+        updateMetadata()
+        updateSession()
+        notifyChanged()
+        maybeFetchMore()
+        if (known != null) {
+            prepareSource(current!!)
+            return
+        }
+        val source = onlineSource
+        worker.execute {
+            val url = runCatching { source?.resolve(item) }.getOrNull()
+            main.post {
+                if (gen != loadGen) return@post
+                if (url.isNullOrBlank()) {
+                    onPlaybackError()
+                    return@post
+                }
+                resolvedUrls[item.key] = url
+                current = onlineTrackOf(item, url)
+                prepareSource(current!!)
+            }
+        }
+    }
+
+    private fun advanceOnline(auto: Boolean) {
+        if (auto && repeat == RepeatMode.ONE && prepared) {
+            seekTo(0)
+            startPlayback()
+            return
+        }
+        val play = auto || isActivePlayback
+        when {
+            onlinePos + 1 < onlineItems.size -> moveOnline(onlinePos + 1, play)
+            fetchingMore -> advanceWhenMore = true // radio songs are on the way
+            repeat == RepeatMode.ALL || !auto -> moveOnline(0, play)
+            else -> {
+                pauseInternal(abandonFocus = true)
+                seekTo(0)
+            }
+        }
+    }
+
+    /** Near the end of the queue: ask the plugin for more ("radio"). */
+    private fun maybeFetchMore() {
+        val source = onlineSource ?: return
+        if (fetchingMore || onlinePos < onlineItems.size - 3) return
+        val last = onlineItems.lastOrNull() ?: return
+        val gen = queueGen
+        fetchingMore = true
+        worker.execute {
+            val more = runCatching { source.more(last) }.getOrNull().orEmpty()
+            main.post {
+                if (gen != queueGen) return@post
+                fetchingMore = false
+                val have = onlineItems.mapTo(HashSet()) { it.key }
+                val add = more.filter { have.add(it.key) }
+                if (add.isNotEmpty()) {
+                    onlineItems.addAll(add)
+                    trimOnline()
+                    onlineRevision++
+                    notifyChanged()
+                }
+                if (advanceWhenMore) {
+                    advanceWhenMore = false
+                    if (add.isNotEmpty()) moveOnline(onlinePos + 1, play = true) else {
+                        pauseInternal(abandonFocus = true)
+                        seekTo(0)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun shuffleOnlineAfterCurrent() {
+        if (onlinePos + 2 >= onlineItems.size) return
+        val rest = onlineItems.subList(onlinePos + 1, onlineItems.size)
+        rest.shuffle()
+        onlineRevision++
+    }
+
+    /** Keeps the queue bounded: drops the oldest played songs. */
+    private fun trimOnline() {
+        val extra = onlineItems.size - MAX_ONLINE_QUEUE
+        if (extra <= 0) return
+        val drop = extra.coerceAtMost(onlinePos.coerceAtLeast(0))
+        for (i in 0 until drop) onlineItems.removeAt(0)
+        onlinePos -= drop
+    }
+
+    private fun onlineTrackOf(t: OnlineTrack, url: String?) = Track(
+        id = onlineId(t.key), title = t.title, artist = t.artist, album = t.album, albumId = -1L,
+        durationMs = t.durationMs, remoteUrl = url, artUrl = t.artUrl, provider = t.provider,
+    )
+
+    /**
+     * Online song failed (no URL, network, expired link). No internet: wait on this
+     * song and play on when it's back. Otherwise load it again once, then skip it.
+     */
+    private fun onOnlineError(serverDied: Boolean) {
+        val item = onlineItems.getOrNull(onlinePos)
+        val resumePos = positionMs().takeIf { it > 0 } ?: lastPositionMs
+        val shouldPlay = isActivePlayback || isPlaying
+        prepared = false
+        if (serverDied) releasePlayer()
+        if (item != null && !netWatch.connected()) {
+            waitForNetwork(resumePos, shouldPlay)
+            return
+        }
+        // Connected, but Android hasn't confirmed the internet works (a hotspot with no data…).
+        if (item != null && !netWatch.online() && unvalidatedWaits < MAX_UNVALIDATED_WAITS) {
+            unvalidatedWaits++
+            waitForNetwork(resumePos, shouldPlay)
+            return
+        }
+        // The link may have expired or the stream broke off: load the song again once.
+        if (item != null && retriedKey != item.key) {
+            retriedKey = item.key
+            resolvedUrls.remove(item.key)
+            moveOnline(onlinePos, play = shouldPlay, seekMs = resumePos)
+            return
+        }
+        consecutiveErrors++
+        when {
+            consecutiveErrors >= MAX_ERRORS || onlinePos + 1 >= onlineItems.size && !fetchingMore -> {
+                isPlaying = false
+                playWhenReady = false
+                setPcmRoutingEnabled(false)
+                notifyChanged()
+            }
+            onlinePos + 1 >= onlineItems.size -> advanceWhenMore = true
+            else -> moveOnline(onlinePos + 1, play = shouldPlay)
+        }
+    }
+
+    private fun waitForNetwork(positionMs: Long, play: Boolean) {
+        val track = current
+        waitingForNetwork = true
+        waitPositionMs = positionMs
+        pendingSeekMs = positionMs
+        loadGen++ // drop a link still being resolved
+        releasePlayer()
+        isPlaying = false
+        playWhenReady = play
+        setPcmRoutingEnabled(false)
+        // Shown where the provider name goes: "Artist · Waiting for internet…".
+        if (track != null) current = track.copy(provider = context.getString(R.string.online_waiting))
+        netWatch.start()
+        main.removeCallbacks(netRetry)
+        main.postDelayed(netRetry, NET_RETRY_MS)
+        updateSession()
+        notifyChanged()
+    }
+
+    private fun retryAfterNetwork() {
+        main.removeCallbacks(netRetry)
+        if (!onlineActive) {
+            stopWaiting()
+            return
+        }
+        if (!netWatch.connected()) {
+            main.postDelayed(netRetry, NET_RETRY_MS)
+            return
+        }
+        moveOnline(onlinePos, play = playWhenReady, seekMs = waitPositionMs) // stops waiting
+    }
+
+    private fun stopWaiting() {
+        if (!waitingForNetwork) return
+        waitingForNetwork = false
+        netWatch.stop()
+        main.removeCallbacks(netRetry)
+    }
+
+    private fun endedEarly(mp: MediaPlayer): Boolean {
+        val pos = runCatching { mp.currentPosition.toLong() }.getOrDefault(0L).takeIf { it > 0 } ?: lastPositionMs
+        val total = maxOf(current?.durationMs ?: 0L, runCatching { mp.duration.toLong() }.getOrDefault(0L))
+        return total > 3 * EARLY_END_MS && pos in 1 until total - EARLY_END_MS
     }
 
     private fun createPlayer() = MediaPlayer().apply {
@@ -430,6 +838,8 @@ class MusicController(
         setOnPreparedListener { mp ->
             prepared = true
             consecutiveErrors = 0
+            retriedKey = null
+            unvalidatedWaits = 0
             if (pendingSeekMs > 0) mp.seekTo(pendingSeekMs.toInt())
             pendingSeekMs = 0
             applyPlayerVolume(mp)
@@ -441,7 +851,8 @@ class MusicController(
             }
             updateMetadata()
         }
-        setOnCompletionListener { advance(auto = true) }
+        // A stream that lost its connection "completes" early: treat that as an error.
+        setOnCompletionListener { mp -> if (onlineActive && endedEarly(mp)) onPlaybackError() else advance(auto = true) }
         setOnErrorListener { _, what, _ ->
             onPlaybackError(serverDied = what == MediaPlayer.MEDIA_ERROR_SERVER_DIED)
             true
@@ -449,6 +860,10 @@ class MusicController(
     }
 
     private fun onPlaybackError(serverDied: Boolean = false) {
+        if (isOnline) {
+            onOnlineError(serverDied)
+            return
+        }
         val resumeIndex = order.getOrNull(orderPos)
         val resumePos = positionMs()
         val shouldPlay = isActivePlayback
@@ -495,13 +910,14 @@ class MusicController(
         applyPlayerVolume(p)
         try {
             p.start()
+            started = true
         } catch (_: Exception) {
             onPlaybackError(serverDied = true)
             return
         }
         isPlaying = true
         playWhenReady = false
-        setWasPlaying(true)
+        if (!isOnline) setWasPlaying(true)
         registerNoisy()
         session.isActive = true
         updateSession()
@@ -510,7 +926,9 @@ class MusicController(
 
     private fun pauseInternal(abandonFocus: Boolean) {
         playWhenReady = false
-        player?.let { if (prepared && it.isPlaying) it.pause() }
+        // Not `isPlaying`: a stream refilling its buffer reports false and would keep
+        // playing once the buffer is full, ignoring this pause.
+        player?.let { if (prepared && started) runCatching { it.pause() } }
         setPcmRoutingEnabled(false)
         val was = isPlaying
         isPlaying = false
@@ -533,6 +951,7 @@ class MusicController(
         player?.release()
         player = null
         prepared = false
+        started = false
     }
 
     private fun applyPlayerVolume(mp: MediaPlayer?) {
@@ -665,5 +1084,16 @@ class MusicController(
         private const val DUCK_VOLUME = 0.25f
         private const val RESTART_THRESHOLD_MS = 3_000L
         private const val MAX_ERRORS = 5
+        private const val MAX_ONLINE_QUEUE = 500
+        /** While waiting for the internet: try the song again this often. */
+        private const val NET_RETRY_MS = 15_000L
+        /** An online song that "completes" this long before its end lost its stream. */
+        private const val EARLY_END_MS = 10_000L
+        /** Tries on a network Android hasn't confirmed has internet, before treating the song as broken. */
+        private const val MAX_UNVALIDATED_WAITS = 3
+        private val HTTP_HEADERS = mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 8.1) DriveDeck")
+
+        /** Ids for online songs: well above any MediaStore id, stable for the same key. */
+        fun onlineId(key: String): Long = (key.hashCode().toLong() and 0xFFFFFFFFL) or (1L shl 52)
     }
 }

@@ -18,12 +18,24 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Speed boost via LoudnessEnhancer when the firmware pins the music volume -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Only for visualizer plugins: Android requires it to read the audio being
+         played (android.media.audiofx.Visualizer). The microphone is never used. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- About → Check for updates: install downloaded DriveDeck / plugin APKs. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Local music -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- Video player plugin (Android 13+; older versions use READ_EXTERNAL_STORAGE) -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- Plugin downloads (online songs, YouTube) go to the shared Music / Movies folders.
+         Android 11+ allows that without a permission. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <!-- Bluetooth audio (A2DP sink / AVRCP controller) -->
     <uses-permission
@@ -51,6 +63,10 @@
         <intent>
             <action android:name="android.media.browse.MediaBrowserService" />
         </intent>
+        <!-- DriveDeck plugin APKs (see :plugin-api) -->
+        <intent>
+            <action android:name="com.drivedeck.launcher.PLUGIN" />
+        </intent>
     </queries>
 
     <application
@@ -59,6 +75,7 @@
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="false"
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="false"
         android:theme="@style/Theme.DriveDeck"
         tools:ignore="DataExtractionRules">
@@ -114,6 +131,17 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </receiver>
+
+        <!-- Shares downloaded update APKs with the system installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <!-- Reads active Bluetooth AVRCP MediaSessions via MediaSessionManager when granted. -->
         <service

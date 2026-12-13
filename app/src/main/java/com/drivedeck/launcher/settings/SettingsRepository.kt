@@ -26,21 +26,18 @@ data class Settings(
     // Percent added to GPS speed so it matches the car's speedometer (they read high).
     val speedCorrection: Int = 0,
     val speedLimitOn: Boolean = false,
-    val bgPattern: Boolean = true,
     /** 0 = light, 1 = medium, 2 = busy. */
-    val bgDensity: Int = 1,
-    val bgAnimate: Boolean = true,
-    val bgAnimateSpeed: Boolean = false,
     val speedLimitKmh: Int = 80,
     val speedLimitBeep: Boolean = true,
     // Maps
     val mapsWifiOnly: Boolean = false,
     // Bluetooth: false hides every Bluetooth control and stops listening to phones.
     val bluetoothMusic: Boolean = true,
-    val lyricsEnabled: Boolean = false,
     val musicSort: MusicSort = MusicSort.DATE_MODIFIED,
     // Home: up to 6 favourite apps ("package/activity"), in display order.
     val favouriteApps: List<String> = emptyList(),
+    // Plugins tab: package names in the order the user chose (others follow, by name).
+    val pluginOrder: List<String> = emptyList(),
     // Appearance: AppTheme ordinal, AMOLED black, and the day window (minutes since midnight)
     // used by the Day/Night and Time-based themes.
     val theme: Int = 0,
@@ -111,17 +108,13 @@ class SettingsRepository private constructor(context: Context) {
             maxBoost = prefs.getInt(K_MAX_BOOST, d.maxBoost),
             speedCorrection = prefs.getInt(K_SPEED_CORR, d.speedCorrection),
             speedLimitOn = prefs.getBoolean(K_LIMIT_ON, d.speedLimitOn),
-            bgPattern = prefs.getBoolean(K_BG_PATTERN, d.bgPattern),
-            bgDensity = prefs.getInt(K_BG_DENSITY, d.bgDensity).coerceIn(0, 2),
-            bgAnimate = prefs.getBoolean(K_BG_ANIMATE, d.bgAnimate),
-            bgAnimateSpeed = prefs.getBoolean(K_BG_ANIMATE_SPEED, d.bgAnimateSpeed),
             speedLimitKmh = prefs.getInt(K_LIMIT_KMH, d.speedLimitKmh),
             speedLimitBeep = prefs.getBoolean(K_LIMIT_BEEP, d.speedLimitBeep),
             mapsWifiOnly = prefs.getBoolean(K_MAPS_WIFI, d.mapsWifiOnly),
             bluetoothMusic = prefs.getBoolean(K_BT_MUSIC, d.bluetoothMusic),
-            lyricsEnabled = prefs.getBoolean(K_LYRICS, d.lyricsEnabled),
             musicSort = MusicSort.fromKey(prefs.getString(K_MUSIC_SORT, d.musicSort.key)),
             favouriteApps = prefs.getString(K_FAVS, "").orEmpty().split('\n').filter { it.isNotBlank() },
+            pluginOrder = prefs.getString(K_PLUGIN_ORDER, "").orEmpty().split('\n').filter { it.isNotBlank() },
             theme = prefs.getInt(K_THEME, d.theme),
             pureBlack = prefs.getBoolean(K_PURE_BLACK, d.pureBlack),
             dayStartMin = prefs.getInt(K_DAY_START, d.dayStartMin),
@@ -143,17 +136,13 @@ class SettingsRepository private constructor(context: Context) {
             .putInt(K_MAX_BOOST, s.maxBoost)
             .putInt(K_SPEED_CORR, s.speedCorrection)
             .putBoolean(K_LIMIT_ON, s.speedLimitOn)
-            .putBoolean(K_BG_PATTERN, s.bgPattern)
-            .putInt(K_BG_DENSITY, s.bgDensity)
-            .putBoolean(K_BG_ANIMATE, s.bgAnimate)
-            .putBoolean(K_BG_ANIMATE_SPEED, s.bgAnimateSpeed)
             .putInt(K_LIMIT_KMH, s.speedLimitKmh)
             .putBoolean(K_LIMIT_BEEP, s.speedLimitBeep)
             .putBoolean(K_MAPS_WIFI, s.mapsWifiOnly)
             .putBoolean(K_BT_MUSIC, s.bluetoothMusic)
-            .putBoolean(K_LYRICS, s.lyricsEnabled)
             .putString(K_MUSIC_SORT, s.musicSort.key)
             .putString(K_FAVS, s.favouriteApps.joinToString("\n"))
+            .putString(K_PLUGIN_ORDER, s.pluginOrder.joinToString("\n"))
             .putInt(K_THEME, s.theme)
             .putBoolean(K_PURE_BLACK, s.pureBlack)
             .putInt(K_DAY_START, s.dayStartMin)
@@ -175,17 +164,13 @@ class SettingsRepository private constructor(context: Context) {
         private const val K_MAX_BOOST = "volume_max_boost"
         private const val K_SPEED_CORR = "speed_correction"
         private const val K_LIMIT_ON = "speed_limit_on"
-        private const val K_BG_PATTERN = "bg_pattern"
-        private const val K_BG_DENSITY = "bg_density"
-        private const val K_BG_ANIMATE = "bg_animate"
-        private const val K_BG_ANIMATE_SPEED = "bg_animate_speed"
         private const val K_LIMIT_KMH = "speed_limit_kmh"
         private const val K_LIMIT_BEEP = "speed_limit_beep"
         private const val K_MAPS_WIFI = "maps_wifi_only"
         private const val K_BT_MUSIC = "bluetooth_music"
-        private const val K_LYRICS = "enable_lyrics"
         private const val K_MUSIC_SORT = "music_sort"
         private const val K_FAVS = "favourite_apps"
+        private const val K_PLUGIN_ORDER = "plugin_order"
         private const val K_THEME = "theme"
         private const val K_PURE_BLACK = "pure_black"
         private const val K_DAY_START = "day_start_min"

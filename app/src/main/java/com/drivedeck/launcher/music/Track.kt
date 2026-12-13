@@ -30,12 +30,19 @@ data class Track(
     val path: String? = null,
     val dateAdded: Long = 0L,
     val dateModified: Long = 0L,
+    /** Online songs (a plugin's queue): playable URL once known, cover URL, provider name. */
+    val remoteUrl: String? = null,
+    val artUrl: String? = null,
+    val provider: String? = null,
 ) {
+    val isOnline: Boolean get() = provider != null
+
     val uri: Uri
-        get() = path?.let { Uri.fromFile(java.io.File(it)) }
+        get() = remoteUrl?.let { Uri.parse(it) }
+            ?: path?.let { Uri.fromFile(java.io.File(it)) }
             ?: ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
 
-    fun info() = TrackInfo(id, title, artist, album, albumId)
+    fun info() = TrackInfo(id, title, artist, album, albumId, artUrl, provider)
 }
 
 data class LibraryState(
@@ -60,4 +67,20 @@ interface MusicControls {
     fun rescan()
     fun setAudioSource(source: AudioSource)
     fun bluetoothArt(): Bitmap?
+
+    // Online queue from a plugin (API 5); switches the source to local.
+    fun playOnline(queue: List<com.drivedeck.plugin.api.OnlineTrack>, start: Int, source: com.drivedeck.plugin.api.OnlineSource)
+    fun addToOnlineQueue(tracks: List<com.drivedeck.plugin.api.OnlineTrack>, playNext: Boolean)
+    fun onlineQueue(): List<com.drivedeck.plugin.api.OnlineTrack>
+    fun onlineIndex(): Int
+    fun playOnlineAt(index: Int)
+    fun removeFromOnlineQueue(index: Int)
+    fun onlineTrack(): com.drivedeck.plugin.api.OnlineTrack?
+    fun onlineSource(): com.drivedeck.plugin.api.OnlineSource?
+    fun stopOnline()
+    /** Music screen's Online tab: continue the parked online queue. False when there is none. */
+    fun selectOnline(): Boolean
+
+    /** A plugin plays its own sound (video): pause music, silence the Bluetooth stream on the unit. */
+    fun setPluginAudio(active: Boolean)
 }

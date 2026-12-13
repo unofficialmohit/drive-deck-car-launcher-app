@@ -46,7 +46,9 @@ DriveDeck is landscape only. It runs on a phone, but it is designed for a head u
 
 ## Which APK do I download?
 
-Every release ships one APK per processor type. Pick the one that matches your unit:
+DriveDeck and each plugin have their own GitHub release, tagged with their own version: `drivedeck-v1.0.1`, `plugin-compass-v1.0.0`, `plugin-stopwatch-v1.0.0`, and so on. Plugin APKs (`DriveDeck-Plugin-<Name>-<version>-release.apk`) work on every processor type.
+
+Every DriveDeck release ships one APK per processor type. Pick the one that matches your unit:
 
 | File | For |
 |---|---|
@@ -112,6 +114,8 @@ adb shell pm list packages | grep -i -E "bt|blue|tw\.|syu|microntek"
 - **No album art for Bluetooth** on most units.
 - **Song name after a restart:** DriveDeck remembers the last song for each phone, so the name appears immediately and updates when the next song starts.
 - **Play/pause status:** DriveDeck works it out by checking whether the car is actually playing audio, because many units report a stale "paused" state.
+- **Opening the Bluetooth tab** (from Home or the Music screen) plays whatever the phone is playing right now, a song, Instagram or a video, without tapping play. DriveDeck never starts a song on a paused phone. The one exception is music DriveDeck itself paused when you switched to local music.
+- **Disconnecting the phone** clears the song and shows "not connected" straight away; the Bluetooth stack's leftover media session doesn't count as a connection.
 - **Hold-to-seek** (see below) is **not possible for Bluetooth**. A tap still skips.
 - To remove all Bluetooth controls (for example, if you never use it), turn off **Settings → Audio → Bluetooth music**.
 
@@ -121,7 +125,7 @@ DriveDeck raises the volume one step each time you pass a speed threshold, and l
 
 | Head unit type | What DriveDeck changes | Status |
 |---|---|---|
-| **Topway-based units** (`com.tw.service` installed) | The unit's **own volume**, the number shown in the unit's volume pop-up (0–40). Each boost step = **+3** on that scale, and the normal volume pop-up appears. | ✅ Tested |
+| **Topway-based units** (`com.tw.service` installed) | The unit's **own volume**, the number shown in the unit's volume pop-up (0–40). Each boost step = **+3** on that scale, raised **one at a time** (not +3 at once). | ✅ Tested |
 | **Standard Android units** (Android's media volume really controls the speakers) | Android's media volume, one step per boost step, without a pop-up | ✅ Expected (standard Android) |
 | **Units that lock Android's volume** but aren't Topway | A digital loudness boost (+2 dB per step) on DriveDeck's own player and, if the unit exposes it, the Bluetooth audio | ⚠️ Works, but quiet; can be hard to hear |
 
@@ -157,12 +161,12 @@ DriveDeck lists music from the phone's media library, and also scans removable s
   - compass heading
   - **today's distance and driving time** (icon + value)
   - animated lane lines
-- **Background pattern** (optional): faint icons and emoji outlines behind the screens, optionally drifting slowly. See **Settings → Display**.
+- **Background pattern** (optional): faint icons behind the screens, optionally drifting. Comes from the **Background** plugin (see Plugins).
 
 ### Speedometer
 - **Tap the speed gauge** (the big number) to open a **full-screen speedometer** with a clock. Its sides show today's **Total distance**, **Driving time**, **Avg speed** and **Top speed**.
 - **Driving time** starts when the car first moves, then counts like a clock (stops at lights included). After more than 5 minutes standing still (parked) it pauses until you move again.
-- **Speed limit warning** (Settings → Display): above your limit a red light flashes behind the gauge and **"Speed limit reached"** appears. The speed colours are not changed. With **Beep** on, a soft two-note chime plays when you cross the limit and every 5 seconds while you stay over it. It clears 2 km/h below the limit.
+- **Speed limit warning** (Settings → Display): above your limit a red light flashes behind the gauge and **"Speed limit reached"** appears. The speed colours are not changed. With **Beep** on, a soft two-note chime plays when you cross the limit and every 5 seconds while you stay over it. If the volume is turned right down, it's raised just for the chime (to 15 of 40 on Topway units, 40% elsewhere) and set back afterwards, so the warning is always audible. It clears 2 km/h below the limit.
 - **"--"** means no GPS fix yet. A **dimmed** number means GPS was lost recently (for example in a tunnel) and the last speed is being held for up to 10 seconds.
 - **It reads lower than my car's speedometer?** That's normal. Car speedometers are built to read 5–10% high, and GPS shows your true speed. Use **Settings → Display → Speedometer match** (see the [Settings reference](#settings-reference)).
 
@@ -172,12 +176,13 @@ DriveDeck lists music from the phone's media library, and also scans removable s
 - Download and delete regions in **Settings → Maps → Manage offline maps**.
 
 ### Music
-- **Local / Bluetooth** switch at the top. **Local** plays files on the unit, USB or SD card. **Bluetooth** shows what your phone is playing.
-- **List button** (top left, Local mode only): opens the song list **on top of the speed panel**, so the player keeps its full width. Tap a song to play it. Tap anywhere outside the list, or the list button again, to close it.
+- **Online / Local / Bluetooth** switch at the top. **Online** (first, only when the Online songs plugin is installed) plays online songs. **Local** plays files on the unit, USB or SD card. **Bluetooth** shows what your phone is playing.
+- **List button** (top left): on Local it opens the song list **on top of the speed panel**, so the player keeps its full width; on Online it opens the online queue. Tap a song to play it. Tap anywhere outside the list, or the list button again, to close it.
+- **Online tab:** plays the Online songs queue right here, with the same controls. The first time (no online song yet) it shows only a **Play a song or playlist** button, which opens the plugin; the player controls and the list, lyrics and visualizer buttons appear once an online song is chosen. Once something is playing, the **find** button (top right) opens the plugin to pick something else. Switching to **Local** pauses the online queue where it was and goes back to your last local song; tapping **Online** again continues the online queue (it keeps playing if music was playing).
 - **Bluetooth mode** has no side panel. If something is wrong, one line appears under the controls: *No Bluetooth device connected*, or a tappable *Allow Bluetooth access* / *Allow notification access*.
 - Shuffle, repeat, a seek bar, and it **resumes where you left off**.
 - **Tap ⏮ / ⏭** to change song. On local music, **hold ⏭ / ⏮** to skip **forward / back 5 seconds**, then another 5 seconds about every half second while you keep holding. This works on the big buttons and the small ones in the bottom bar.
-- **Bottom bar:** mini player (song, ⏮ ⏯ ⏭) on every screen.
+- **Bottom bar:** mini player (song, ⏮ ⏯ ⏭) on every screen. Tap the song name to open the Music screen on what's playing: the Bluetooth tab for phone audio, the local tab for your own music.
 - **Steering-wheel buttons:** DriveDeck responds to standard media keys. Whether your steering wheel sends them depends on the unit.
 
 ### Trips
@@ -186,6 +191,40 @@ Open **Settings → Trips**. Distance is measured from GPS (true speed, not the 
 - **Year** and **All time** views.
 - Each view shows distance, driving time, average speed (distance ÷ time spent moving) and top speed, plus a bar chart; tap a bar for its value.
 - Data stays on the unit (`trips.tsv` in the app's storage) and is saved at least once a minute while driving.
+
+### Plugins
+Plugins are separate, small APKs that open **inside** DriveDeck (the speedometer and dock stay on screen).
+- Install a plugin APK and the dock's **Map** tab becomes **Plugins** (the Map is still on the Home tile). Remove the last plugin and the Map tab comes back.
+- The Plugins tab lists every installed plugin as a tile with a one-colour icon (in DriveDeck's style, following the accent colour like the Home tiles), its name and description. Tap one to open it; the back row or Back returns to the list.
+- Included plugins: **Compass** (a compass card that turns with your GPS heading, with heading in degrees, direction and speed), **Stopwatch** (lap timer), **Visualizer**, **Lyrics**, **Background**, **Online songs**, **Video player** and **YouTube**.
+- **Visualizer:** 15 styles (Cave and Deep Space, two endless fly-through scenes, plus Bars, Mirror, Wave, Radial, LED, Mountain, Dots, Blob, Ribbons, Waterfall, Halo, Trace, Kaleido) that react to whatever the unit plays: Bluetooth music, DriveDeck's own player, other apps. In **Plugins → Visualizer**, pick a style to preview it live, change its colour (Accent, Theme, Rainbow, Sunset, Ocean, Neon), sensitivity, smoothness, density and thickness, and tap **Set as music player default**. With the plugin installed, the music player gets a visualizer button (top right, left of the lyrics button when the Lyrics plugin is installed); it replaces the player with your default style until you tap it (or press Back). It also opens by itself when the music screen hasn't been touched for a while during playback: tap the **gear** in the plugin for **Auto start** (on/off) and **Start after** (10 s to 5 min, default 10 s). The first time, Android asks to allow DriveDeck to "record audio": that is how Android labels access to the audio being played; the microphone is never used.
+- **Lyrics:** a lyrics button on the local music player (Bluetooth has none). Tapping it shows the song's own lyrics first: a download you saved earlier, lyrics embedded in the file (ID3 SYLT/USLT, FLAC, M4A) or a `song.lrc` next to it. Synced lyrics follow the song with the current line (or word) highlighted; tap a line to jump there. In **Plugins → Lyrics**: **Enable lyrics** shows or hides the button, **Check online for lyrics** (off by default) lets it search public lyrics sites when a song has none, and you pick the providers (LRCLIB, NetEase, Kugou, lyrics.ovh, Lyrica; at least one stays on). Online results come in tabs: **All** (merged, best match first) and one tab per enabled provider, each with title, artist, album, length and Synced/Plain. You can edit the title and artist and search again. The lyrics you pick are saved on the unit and play offline from then on. **Search online** (top right) finds a replacement at any time, **Delete** removes a downloaded one, and **Delete all** in the plugin clears every download.
+- **Online songs:** search and play Hindi, Punjabi and English (and other) songs from the internet through DriveDeck's own player, so they show in now playing, the mini player and the notification, steering-wheel keys work and the visualizer reacts. Open it from **Plugins → Online songs**. Type a song, artist or album and choose **Songs**, **Albums** or **Artists**. Results come in tabs: **All** (a section per provider) and one per provider. Providers: **JioSaavn** (up to 320 kbps, lyrics, downloads; song radio), **YouTube Music** (biggest catalogue; YouTube asks some networks to sign in, so playback may fail there) and **Audius** (independent artists; downloads when the artist allows). The start page shows trending songs in the languages you pick.
+  - Tap a song to play it: the songs after it in the list are queued, and when the queue runs out similar songs are added (**Keep playing similar songs**). **+** adds a song to the end of the queue; a long press plays it next. The **queue** button lists the queue: tap to jump, ✕ to remove, **Clear up next**.
+  - The **download** button (JioSaavn and downloadable Audius songs) saves the song, its cover and its lyrics to the shared **Music/DriveDeck Online** folder, so they also play from DriveDeck's Local library and any other music app, without the plugin. Downloads play without internet and are listed under the **downloads** button (delete one, or all in settings). Songs downloaded by earlier versions (inside DriveDeck's own folder) are moved there automatically. The first download asks for storage access on Android 6 to 10.
+  - With the Lyrics plugin installed, the lyrics button (in the plugin's player bar and on the music screen) shows the provider's lyrics (JioSaavn), then the Lyrics plugin's own online search.
+  - **Settings** (gear): providers on/off (at least one stays on), **Streaming quality** (48 to 320 kbps), **Download quality**, **Keep playing similar songs**, start-page languages, and delete all downloads.
+  - It uses the providers' public web APIs, as open-source players such as BlackHole, ViMusic and InnerTune do. They can change without notice; if one stops working, turn it off.
+- **Video player:** plays the videos on the unit, a USB stick and an SD card with VLC's codecs (almost any file: MKV, MP4, AVI, MOV, WebM, TS, FLV, WMV…). The start page is a grid of videos with a thumbnail, length and how far you got; search, sort (**Name**, **Newest**, **Folder**, **Largest**), filter by **Internal**, **USB** and **SD**, and **refresh** after plugging in a stick. Tap a video to play it **full screen** (over the dock and speedometer; Back or the back arrow returns to the list).
+  - Controls (tap the video to show or hide them): play/pause, previous/next video, −10 s/+10 s, a seek bar, **lock** (ignores touches until you unlock), **subtitles** (pick a track, load a `.srt`/`.ass`/`.ssa`/`.vtt`/`.sub` from the video's folder, move them earlier or later in 0.5 s steps), **audio track**, **speed** (0.5× to 2×), **size** (Best fit, Fit screen, Fill, 16:9, 4:3, Original) and **volume** (0 to 100 %, up to 200 % with Volume boost; mute), plus repeat (off, one, all). Gestures: double-tap left/right to skip 10 s, drag sideways to seek, drag up/down on the right half for volume.
+  - It remembers where you stopped and resumes there, and moves on to the next video in the list (both can be turned off).
+  - While a video plays, DriveDeck's own music pauses and the phone's Bluetooth audio is silenced on the unit (the phone isn't told to pause); it comes back when you close the video. For safety the picture is covered above a speed you choose (**Hide the picture above**: Never, 5, 10 (default) or 20 km/h); the sound keeps playing.
+  - **Settings** (gear) control VLC: **Hardware decoding** (Automatic, Decoding only, Off), **Audio output** (AudioTrack or OpenSL ES), **Video view** (SurfaceView or TextureView), **Deblocking filter** (Best quality, Balanced, Fast for slow units), drop late frames, keep the voice's pitch at other speeds, **Read-ahead buffer** (300 ms to 5 s), subtitle **size**, **colour**, **encoding**, bold, dark background and loading matching subtitles automatically, the starting **picture size**, **Volume boost**, resume, play the next video, hide clips under a minute, and which storages to list. Changes apply to the next video you open.
+  - The plugin carries VLC, so it is large (about 20 MB); DriveDeck itself stays small. It is built for 32-bit (`armeabi-v7a`) and 64-bit (`arm64-v8a`) units: install the one that matches your DriveDeck APK.
+  - It also lends its VLC player to the YouTube plugin, and lists videos the YouTube plugin downloaded (**Movies/YouTube**).
+- **YouTube:** search YouTube and play videos full screen. Open it from **Plugins → YouTube**.
+  - The start page shows **Suggested for you**: a grid of videos related to the ones you watched lately, mixed with results for your recent searches (popular music until you have a history). It updates every 30 minutes or after you watch or search something (**Refresh** updates it now), and is kept on the unit, so it still shows offline. Your recent searches sit above it, your downloads below.
+  - Type in the search bar: suggestions and your recent searches appear as you type. Results are a grid with thumbnail, length, channel, views and date; scroll down for more.
+  - Tap a video to play it. Related videos are queued after it automatically, and the next one starts when a video ends. **⋮** or a long press: **Play**, **Play next**, **Add to queue**, **Download**, or **Download as** a chosen quality (or audio only). The **queue** button lists the queue: tap to jump, ✕ to remove, **Clear up next**. When you close the player, a bar at the bottom resumes where you were.
+  - The **download** button on every video saves it to the shared **Movies/YouTube** folder (audio only: **Music/YouTube**). Saved videos play offline, in the Video player plugin, the Music library and any other app; they're listed under the **downloads** button (play, delete) and on the start page. Downloads join YouTube's separate picture and sound into one MP4 (H.264 + AAC) on the unit.
+  - **Player:** the built-in player is ExoPlayer (play/pause, previous/next, −10 s/+10 s, seek bar, **quality** switch while playing, **captions**). When the **Video player** plugin is installed, videos play in its VLC player instead (**Automatic**), with all its controls; you can force either in settings. The picture is covered while driving above the speed you choose; the sound keeps playing.
+  - **Settings** (gear): **Source**: **NewPipe** (default; reads YouTube directly like the NewPipe app, no account), **YouTube Data API** (official search with your own API key; videos still play through NewPipe), **Piped** or **Invidious** (a server of your choice does the YouTube work; pick from the list or type an address), with **Fall back to NewPipe**. **Player**, **Playback quality** (360p to Best, default 720p), **Download quality** (Audio only, 360p to Best), **Prefer H.264** (smooth on head units), **Queue related videos**, **Autoplay**, **Captions**, **While driving** and **Save history** (searches and watched videos, used for recent searches and suggestions; **Clear history** wipes both).
+  - **Update sources** (in settings) gets the newest NewPipe engine and refreshes the Piped / Invidious server lists. When YouTube changes something and NewPipe releases a fix, a GitHub Action in this project builds an engine pack (`yt-engine-<version>` release); the button downloads it, checks it, tests a search and switches to it, with no APK rebuild or reinstall. **Use built-in engine** goes back to the one inside the plugin.
+  - Without internet, the player says so and continues where it stopped once the connection is back; downloads pause and resume the same way.
+  - YouTube can change without notice; NewPipe-based apps (NewPipe, LibreTube, Tubular) work the same way.
+- **Background:** faint icons behind every DriveDeck screen (without it the background is the plain theme colour). In **Plugins → Background**: **Show pattern**, icon sets (**Driving**, **Music**, **Nature**, **Sky & weather**, **Fun**; 84 outline icons, at least one set), **Shuffle layout**, **Density** (Light / Medium / Busy), **Icon size** (Small / Medium / Large), **Random icon sizes**, **Visibility** (Faint / Normal / Strong), **Animate pattern** (slow drift, about 15 frames a second; turn it off on slow units) and **Animate with speed**. Changes show at once.
+- A plugin only shows up if it's signed with the **same key as DriveDeck**. Download DriveDeck and plugins from this project's releases (or build them yourself with the same `keystore.properties`).
+- Plugins run inside DriveDeck with DriveDeck's permissions, so only install plugins from this project.
 
 ### Time is always visible
 - Status card on Home and the music screens
@@ -213,12 +252,10 @@ With **Speed colours** on, the accent follows your speed in every theme; with it
 | Setting | What it does |
 |---|---|
 | Favourite apps on Home | Pick up to 6 apps for the Home screen |
+| Plugin order | Order of the tiles in the Plugins tab: tap the row to open the list, move each installed plugin up or down with the arrows, tap **Done** to close it (shown when two or more plugins are installed) |
 | Speed colours | The accent colour follows your speed: Jade → Glacier → Ember → Signal (gauge, road, tiles, dock and buttons). Off uses the theme's accent and hides the colour bar and thresholds. |
 | Jade to Glacier / Glacier to Ember / Ember to Signal | The speeds where the colour changes (defaults 30 / 60 / 90 km/h). Shown only when Speed colours is on. |
 | **Speedometer match** | Adds 0–15% to the GPS speed so it matches your car's speedometer. **How to set it:** drive at a steady speed, for example 80 on the car's speedometer. Note what DriveDeck shows, say 74. Then 80 ÷ 74 = 1.08, so set **+8%**. Most cars need +5% to +8%. This also affects speed colours, speed-based volume and the speed limit warning (trip statistics always use true GPS speed). |
-| Background pattern | Faint icons and emoji outlines behind the screens (on by default) |
-| Pattern density | Light / Medium / Busy. Shown when Background pattern is on. |
-| Animate pattern | The pattern drifts slowly. Shown when Background pattern is on. Uses some CPU (about 15 frames per second); turn it off on slow units. |
 | Speed limit warning | Off by default. When on, also shows **Limit** (30–160 km/h, default 80) and **Beep** (soft chime). |
 | Speed unit | km/h or mph |
 | Clock | 12 h or 24 h |
@@ -237,7 +274,7 @@ With **Speed colours** on, the accent follows your speed in every theme; with it
 
 **Trips**: opens the trip statistics screen (see [Trips](#trips)).
 
-**About**: version and free memory.
+**About**: version, free memory, **Plugins** and **Check for updates**. **Plugins** lists every plugin published on this project's GitHub releases, installed or not. Each row has one button: **Download** (not on the unit yet), **Install** (downloaded, not installed yet), **Update** (a newer version is out; downloads it and opens the installer) or **Installed** (greyed out; you have the latest). Plugins with native code, like the Video player, come in the version for your unit's processor. Tapping a plugin's name does nothing. **Check for updates**: Tap it to look for newer DriveDeck and plugin APKs on this project's GitHub releases. Each one is listed with its version and size, including plugins you don't have yet. Tap **Download**; when it finishes the button becomes **Install**, which opens Android's installer. The first time, Android asks you to allow DriveDeck to install apps. Downloaded APKs are deleted from the cache once that version is installed. Updates only install over your current apps if they're signed with the same key; set the KEYSTORE_BASE64 secrets so CI signs releases with your key (see [Writing a plugin](#writing-a-plugin)).
 
 ---
 
@@ -288,17 +325,21 @@ adb shell settings put global animator_duration_scale 0.5
 
 ## Privacy and permissions
 
-DriveDeck has no analytics, no ads and no account. Location stays on the device. The internet is used **only** to download offline maps you choose.
+DriveDeck has no analytics, no ads and no account. Location stays on the device. The internet is used **only** for downloads you choose: offline maps, updates and plugins when you tap Check for updates or Plugins, lyrics searches when you turn on online lyrics in the Lyrics plugin (only the song title and artist are sent), the Online songs plugin, which sends your searches to the providers you turn on and streams from them, and the YouTube plugin, which sends your searches to YouTube (or the Piped / Invidious server you choose) and checks this project's GitHub releases when you tap **Update sources**.
 
 | Permission | Why |
 |---|---|
 | Location (fine/coarse), foreground service (location) | Speedometer, heading, map position |
 | Read media audio / external storage | Local, USB and SD music |
+| Read media video *(asked when you open the Video player plugin)* | Lists the videos on the unit, USB and SD card |
+| Write external storage *(Android 6 to 10; asked at the first plugin download)* | Saves Online songs and YouTube downloads to the shared Music and Movies folders, so other apps can play them |
 | Foreground service (media playback), wake lock | Keeps music and the speedometer running while you drive |
 | Bluetooth, Bluetooth connect/admin | Phone name, song info and controls for Bluetooth music |
 | Notification listener *(you grant it)* | Reads the "now playing" info of Bluetooth music on standard units |
 | Modify audio settings | Speed-based volume |
-| Internet, network state | Offline map downloads (Wi-Fi only option) |
+| Record audio *(asked only when you open a visualizer plugin)* | Android's required permission for reading the audio being played; the microphone is never used and nothing is recorded or saved |
+| Internet, network state | Offline map downloads (Wi-Fi only option); checking GitHub for updates when you ask; online lyrics search (Lyrics plugin, off by default); searching and streaming in the Online songs and YouTube plugins |
+| Install apps *(you allow it the first time you install an update)* | Installs the DriveDeck and plugin updates you download from Settings → About |
 | Post notifications | The required "DriveDeck is running" notification on Android 13+ |
 
 ---
@@ -322,7 +363,21 @@ adb shell am broadcast -a com.drivedeck.debug.SPEED -p com.drivedeck.launcher.de
 adb logcat -s DriveDeckVol
 ```
 
-**Tech:** Kotlin, classic Android Views (no Compose, for low memory use), Mapsforge, one foreground service, and no native libraries.
+### Writing a plugin
+
+Plugins live in `plugin-<name>/` modules (see `plugin-compass` for a small example) and use the contract in `plugin-api/`:
+
+1. Create an application module with `compileOnly(project(":plugin-api"))` and the same signing setup as `plugin-compass/build.gradle.kts`.
+2. Implement `DriveDeckPlugin`: `createView(context, host)` returns your screen; `host` (`PluginHost`) gives speed, heading, units and DriveDeck's live colours, with a listener for updates. Use only Android framework views; build everything with the `context` you're given.
+3. In the manifest, declare an exported service with the action `com.drivedeck.launcher.PLUGIN` and meta-data `com.drivedeck.plugin.ENTRY` (your plugin class), `com.drivedeck.plugin.API` (`1`) and `com.drivedeck.plugin.DESCRIPTION`. The app's label is shown on the tile. Optional: meta-data `com.drivedeck.plugin.ICON` (`android:resource="@drawable/..."`) with a white line icon on transparent, 24 dp, which DriveDeck tints like its own icons; without it the tile shows a puzzle piece.
+4. Optional (API 2): add meta-data `com.drivedeck.plugin.MUSIC_VIEW` with a second `DriveDeckPlugin` class to get a button in DriveDeck's music player that shows that view over the player (see `plugin-visualizer`). API 4 adds `com.drivedeck.plugin.BACKGROUND`: a transparent view drawn behind every screen (see `plugin-pattern`). API 3 adds `com.drivedeck.plugin.LYRICS`: a full-screen view opened by the lyrics button on the local player, with `PluginHost.currentTrack()`, `positionMs()`, `seekTo()` and `closeScreen()` (see `plugin-lyrics`). API 5 lets a plugin play songs in DriveDeck's player: `PluginHost.playOnline(queue, start, source)` with `OnlineTrack`s and an `OnlineSource` (resolves links, adds more songs when the queue ends, supplies lyrics), plus queue, transport and `PlaybackListener` calls; meta-data `com.drivedeck.plugin.MEDIA` = `true` gives DriveDeck's music screen its Online tab (see `plugin-online`). API 6 adds `PluginHost.showFullScreen(view, onBack)` / `closeFullScreen()` to cover the whole screen, dock included, and `setPluginAudio(active)` to pause DriveDeck's music and silence Bluetooth audio while the plugin plays its own sound (see `plugin-video`, which bundles libVLC; a plugin's native libraries load from its own APK). API 7 lets plugins share a video player: a plugin names a `VideoProvider` in meta-data `com.drivedeck.plugin.VIDEO_PLAYER`, and others call `PluginHost.hasVideoPlayer()` / `videoPlayer(events)` to get a `VideoController` (play a `VideoItem` with separate audio, User-Agent, start position and subtitles; `VideoEvents` for end, next, previous and close), shown with `showFullScreen(controller.view) { controller.back() }` (see `plugin-video` and `plugin-youtube`). API 7 also adds `scanMediaFile(path)`, which adds a file a plugin saved to shared storage to Android's media library, and meta-data `com.drivedeck.plugin.ICON`. Settings saved with `context.getSharedPreferences(...)` are stored by DriveDeck.
+5. Keep your plugin class in `proguard-rules.pro`, add the module to `settings.gradle.kts`, and give it a `printVersionName` task.
+
+The YouTube plugin's NewPipe engine lives in `yt-engine/` behind a fixed `Engine` interface (JSON in and out). The plugin bundles it, and `./gradlew :yt-engine:enginePack -PnewpipeVersion=<tag>` builds it as a stand-alone dex pack (`yt-engine/build/enginepack/`). The **YouTube engine pack** workflow (`.github/workflows/yt-engine.yml`) runs daily, and builds and publishes a pack for each new NewPipeExtractor release; run it by hand to build a specific version. If NewPipeExtractor changes its API, that workflow fails: adapt `NewPipeEngine.java` and never change `Engine`.
+
+CI builds every `plugin-*` module automatically and publishes it to its own `plugin-<name>-v<version>` release. Bump `pluginVersionName` to cut a new release. For plugins to load from CI builds, add the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` so everything is signed with your release key.
+
+**Tech:** Kotlin, classic Android Views (no Compose, for low memory use), Mapsforge, one foreground service, and no native libraries (only the Video player plugin bundles libVLC).
 
 ## License
 

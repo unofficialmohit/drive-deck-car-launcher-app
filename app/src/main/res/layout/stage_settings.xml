@@ -150,6 +150,17 @@
                 android:id="@+id/set_favourites"
                 layout="@layout/view_setting_value" />
 
+            <!-- Order of the Plugins tab: one item_plugin_order row per installed plugin. -->
+            <include
+                android:id="@+id/set_plugin_order"
+                layout="@layout/view_setting_value" />
+
+            <LinearLayout
+                android:id="@+id/plugin_order_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
             <include
                 android:id="@+id/set_speed_colors"
                 layout="@layout/view_setting_toggle" />
@@ -186,21 +197,9 @@
                 android:id="@+id/set_speed_corr"
                 layout="@layout/view_setting_slider" />
 
-            <include
-                android:id="@+id/set_bg_pattern"
-                layout="@layout/view_setting_toggle" />
 
-            <include
-                android:id="@+id/set_bg_density"
-                layout="@layout/view_setting_segmented" />
 
-            <include
-                android:id="@+id/set_bg_animate"
-                layout="@layout/view_setting_toggle" />
 
-            <include
-                android:id="@+id/set_bg_animate_speed"
-                layout="@layout/view_setting_toggle" />
 
             <!-- Speed limit warning: flash (and optionally beep) above a set speed -->
             <include
@@ -248,10 +247,6 @@
 
             <include
                 android:id="@+id/set_bluetooth"
-                layout="@layout/view_setting_toggle" />
-
-            <include
-                android:id="@+id/set_lyrics"
                 layout="@layout/view_setting_toggle" />
 
             <include
@@ -320,6 +315,30 @@
             <include
                 android:id="@+id/set_memory"
                 layout="@layout/view_setting_value" />
+
+            <!-- Every plugin published on GitHub: download / install / update. -->
+            <include
+                android:id="@+id/set_plugins"
+                layout="@layout/view_setting_value" />
+
+            <LinearLayout
+                android:id="@+id/plugin_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <include
+                android:id="@+id/set_updates"
+                layout="@layout/view_setting_value" />
+
+            <!-- Filled by "Check for updates": one item_map_row per downloadable APK. -->
+            <LinearLayout
+                android:id="@+id/update_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
         </LinearLayout>
         </LinearLayout>
     </ScrollView>

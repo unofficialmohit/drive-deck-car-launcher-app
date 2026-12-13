@@ -231,8 +231,9 @@
                     android:layout_marginEnd="8dp"
                     android:background="@color/hairline" />
 
-                <!-- Mini player (wired to DriveService in phase 4) -->
+                <!-- Mini player. A tap anywhere on it except the buttons opens the Music screen. -->
                 <LinearLayout
+                    android:id="@+id/mini_player"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"

@@ -24,14 +24,14 @@ object Themes {
 
     private fun c(v: Long) = v.toInt()
 
-    val LIGHT = Colors(
+    val LIGHT = legible(Colors(
         background = c(0xFFF2F1EE), surface = c(0xFFFFFFFF), raised = c(0xFFE6E4DF), hairline = c(0xFFD3D0C9),
         textPrimary = c(0xFF16181C), textSecondary = c(0xFF555C66), textMuted = c(0xFF8C929B),
         accent = c(0xFFB8742E),
         // Darker speed colours so they stay readable on white.
         jade = c(0xFF0E9F6E), glacier = c(0xFF1C7FD1), ember = c(0xFFD9700F), signal = c(0xFFD92D45),
         isLight = true,
-    )
+    ))
 
     /** AMOLED: true black surfaces, neutral greys (no blue tint). */
     private fun pureBlack(base: Colors) = base.copy(
@@ -144,11 +144,14 @@ object Themes {
      */
     fun timeBased(progress: Float?, night: Colors): Colors {
         if (progress == null) return night
-        val bg = skyAt(progress)
+        val sky = skyAt(progress)
         // Pick whichever text set contrasts more with this background.
-        val lb = luminance(bg)
+        val lb = luminance(sky)
         val useLightText = contrast(lb, luminance(night.textPrimary)) >= contrast(lb, luminance(LIGHT.textPrimary))
         val text = if (useLightText) night else LIGHT
+        // Mid-tone skies (the blues around dusk) suit neither text colour: deepen
+        // or lighten them until the text reads easily.
+        val bg = push(sky, text.textPrimary, MIN_TEXT, towardWhite = !useLightText)
         // Everything else is derived from the live background so cards, lines and
         // secondary text stay visible at every shade of grey in between.
         val white = 0xFFFFFFFF.toInt()
@@ -165,19 +168,57 @@ object Themes {
             raised = mix(bg, black, 0.06f)
             hairline = mix(bg, black, 0.16f)
         }
-        return Colors(
-            background = bg,
-            surface = surface,
-            raised = raised,
-            hairline = hairline,
-            textPrimary = text.textPrimary,
-            textSecondary = mix(text.textPrimary, bg, 0.38f),
-            textMuted = mix(text.textPrimary, bg, 0.58f),
-            accent = text.accent,
-            jade = text.jade, glacier = text.glacier, ember = text.ember, signal = text.signal,
-            isLight = !useLightText,
+        return legible(
+            Colors(
+                background = bg,
+                surface = surface,
+                raised = raised,
+                hairline = hairline,
+                textPrimary = text.textPrimary,
+                textSecondary = mix(text.textPrimary, bg, 0.30f),
+                textMuted = mix(text.textPrimary, bg, 0.50f),
+                accent = text.accent,
+                jade = text.jade, glacier = text.glacier, ember = text.ember, signal = text.signal,
+                isLight = !useLightText,
+            ),
         )
     }
+
+    /**
+     * Safety net for readable colours on this background: secondary text
+     * ≥ 4.5:1, accent ≥ 3.5:1, muted text and speed colours ≥ 3:1 (WCAG).
+     * Colours that already pass are returned unchanged.
+     */
+    internal fun legible(c: Colors): Colors {
+        val bg = c.background
+        val lighter = !c.isLight // dark background: fix by lightening
+        fun fix(color: Int, min: Double) = push(color, bg, min, towardWhite = lighter)
+        return c.copy(
+            textSecondary = fix(c.textSecondary, 4.5),
+            textMuted = fix(c.textMuted, 3.0),
+            accent = fix(c.accent, 3.5),
+            jade = fix(c.jade, 3.0),
+            glacier = fix(c.glacier, 3.0),
+            ember = fix(c.ember, 3.0),
+            signal = fix(c.signal, 3.0),
+        )
+    }
+
+    /** Moves [color] towards white/black in small steps until it contrasts [min]:1 with [other]. */
+    private fun push(color: Int, other: Int, min: Double, towardWhite: Boolean): Int {
+        val target = if (towardWhite) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+        val lo = luminance(other)
+        var c = color
+        var i = 0
+        while (contrast(luminance(c), lo) < min && i < 40) {
+            c = mix(c, target, 0.06f)
+            i++
+        }
+        return c
+    }
+
+    /** Main text on the time-based sky: comfortably readable at a glance while driving. */
+    private const val MIN_TEXT = 7.5
 
     // Plain-Kotlin colour maths (no android.graphics) so the engine is unit-testable.
     private fun mix(a: Int, b: Int, t: Float): Int {

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two beamed eighth notes: heads at the bottom-left of each stem, one solid beam. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- stems (rise from the right edge of each head) -->
+    <path
+        android:pathData="M9,17.5 L9,6.2 M19,15.5 L19,4.2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+    <!-- note heads -->
+    <path
+        android:pathData="M6.5,17.5 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0 M16.5,15.5 m-2.5,0 a2.5,2.5 0 1,0 5,0 a2.5,2.5 0 1,0 -5,0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6" />
+    <!-- beam -->
+    <path
+        android:pathData="M8.2,5.4 L19.8,3.1 L19.8,5.5 L8.2,7.8 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>
