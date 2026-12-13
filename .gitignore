@@ -8,3 +8,4 @@ keystore.properties
 # *.keystore
 dist/
 .DS_Store
+.kotlin/
