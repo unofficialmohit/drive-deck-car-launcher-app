@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Device Control</string>
+    <string name="dc_searching">Looking for units on this Wi-Fi…</string>
+    <string name="dc_none_found">No units found yet. Make sure the unit is on and the Device Control plugin is installed on it, both on the same Wi-Fi.</string>
+    <string name="dc_control">Control this unit</string>
+    <string name="dc_share">Share my screen</string>
+    <string name="dc_connecting">Connecting…</string>
+    <string name="dc_sharing">Sharing your screen to %1$s</string>
+    <string name="dc_stop_sharing">Stop sharing</string>
+    <string name="dc_declined">%1$s: %2$s</string>
+    <string name="dc_sharing_bar">Sharing your screen to %1$s</string>
+    <string name="dc_units_found">%1$d unit(s) on this Wi-Fi</string>
+    <string name="accessibility_description">Lets Device Control detect when a fullscreen video rotates to landscape, so the mirrored picture shown on the unit fills the screen correctly.</string>
+</resources>

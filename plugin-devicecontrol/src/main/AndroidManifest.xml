@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_plugin"
+        android:label="@string/plugin_name">
+
+        <!-- How DriveDeck finds this plugin. The service itself does nothing. -->
+        <service
+            android:name=".PluginService"
+            android:exported="true"
+            android:icon="@drawable/ic_plugin"
+            android:label="@string/plugin_name">
+            <intent-filter>
+                <action android:name="com.drivedeck.launcher.PLUGIN" />
+            </intent-filter>
+            <meta-data
+                android:name="com.drivedeck.plugin.ENTRY"
+                android:value="com.drivedeck.plugin.devicecontrol.DeviceControlPlugin" />
+            <meta-data
+                android:name="com.drivedeck.plugin.ICON"
+                android:resource="@drawable/ic_tile" />
+            <meta-data
+                android:name="com.drivedeck.plugin.API"
+                android:value="7" />
+            <meta-data
+                android:name="com.drivedeck.plugin.DESCRIPTION"
+                android:resource="@string/plugin_description" />
+        </service>
+
+        <!-- The engine: NSD advertising, the server socket, capture/encode, decode/display
+             dispatch, and forwarding touches to the accessibility service. Runs regardless
+             of whether the plugin's own view is on screen in DriveDeck right now. -->
+        <!-- exported: createView() runs inside DriveDeck's own process/UID (the
+             classloader trick used to load the plugin's view in-process), so starting
+             this service is a genuine cross-app call from DriveDeck's real UID, not a
+             same-app call — exported="false" would (and did) throw a SecurityException.
+
+             Both types are declared because on API 34+ the service must start as
+             specialUse (nothing granted yet) and only later, once an actual
+             MediaProjection token exists, upgrade itself to the mediaProjection type
+             — see DeviceControlService.promoteForeground()/promoteToMediaProjectionForeground(). -->
+        <service
+            android:name=".DeviceControlService"
+            android:exported="true"
+            android:foregroundServiceType="mediaProjection|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Lets a paired phone view and remote-control this unit's screen over Wi-Fi" />
+        </service>
+
+        <!-- Transparent: only exists to call createScreenCaptureIntent() and hand the
+             result to DeviceControlService, then finishes itself. -->
+        <activity
+            android:name=".CaptureRequestActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Full screen: shown when a phone starts sharing its screen to this unit. -->
+        <activity
+            android:name=".DisplayActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
+
+        <service
+            android:name=".ControlAccessibilityService"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+    </application>
+</manifest>

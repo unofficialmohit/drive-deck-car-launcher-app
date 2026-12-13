@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plugin_name">Device Control</string>
+    <string name="plugin_description">Share this unit\'s screen to your phone, or your phone\'s screen to this unit, over Wi-Fi</string>
+    <string name="accessibility_description">Lets the Device Control plugin tap and swipe on your behalf when your phone is controlling this unit.</string>
+
+    <string name="dc_device_name">This unit is listed to phones as</string>
+    <string name="dc_allow_control">Let your phone control this unit</string>
+    <string name="dc_allow_control_sub">Starts this unit\'s screen and waits for your phone to connect</string>
+    <string name="dc_accessibility_needed">Turn on Device Control in Accessibility settings so touches from your phone can reach this unit.</string>
+    <string name="dc_open_accessibility">Open Accessibility settings</string>
+    <string name="dc_status_idle">Not sharing. Open the Device Control phone app and tap Control this unit, or tap below to share your phone\'s screen here instead.</string>
+    <string name="dc_status_listening">Waiting for your phone to connect…</string>
+    <string name="dc_status_controlled">Your phone is viewing and controlling this unit</string>
+    <string name="dc_status_showing">Showing your phone\'s screen</string>
+    <string name="dc_stop">Stop</string>
+    <string name="dc_show_phone">Show my phone\'s screen here</string>
+    <string name="dc_show_phone_sub">Open the Device Control phone app and tap Share my screen</string>
+</resources>

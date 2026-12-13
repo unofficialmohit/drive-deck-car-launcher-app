@@ -28,3 +28,8 @@ include(":plugin-video")
 include(":plugin-youtube")
 // The YouTube plugin's NewPipe engine (bundled, and built as a downloadable pack).
 include(":yt-engine")
+// Device Control: a plugin (head unit) and a standalone companion app (phone)
+// that share a screen and touch-control protocol over the LAN.
+include(":device-control-protocol")
+include(":plugin-devicecontrol")
+include(":device-control-phone")

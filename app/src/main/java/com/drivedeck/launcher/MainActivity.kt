@@ -509,7 +509,14 @@ class MainActivity : Activity() {
         if (mapFullscreen && id != StageId.MAP) setMapFullscreen(false)
         stageHost.show(id, animate)
         applyAccent(accentNow) // new screen picks up the live accent right away
-        tabs.forEachIndexed { i, tab -> tab.setActive(i == id.dockIndex, animate) }
+        tabs.forEachIndexed { i, tab ->
+            // Slot 1 is shared between Map and Plugins (see tabTargets) — only light it up
+            // for whichever one it's actually showing right now, not just by dockIndex,
+            // or opening Map from elsewhere would highlight the Plugins tab (and vice versa).
+            val active = i == id.dockIndex &&
+                (i != 1 || id == tabTargets[1] || (id == StageId.PLUGIN && tabTargets[1] == StageId.PLUGINS))
+            tab.setActive(active, animate)
+        }
     }
 
     // ------------------------------------------------------------------ settings
