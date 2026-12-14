@@ -21,6 +21,7 @@ class VlcVideoProvider : VideoProvider() {
             override fun release() = player.close(notify = false)
             override fun back() = player.back()
             override fun showMessage(text: String) = player.showNotice(text)
+            override fun setHideAboveSpeed(kmh: Int) = player.setHideAboveSpeedOverride(kmh)
         }
     }
 }

@@ -269,7 +269,7 @@ internal object Session {
             PlayerChoice.AUTO, PlayerChoice.VLC -> runCatching { h.hasVideoPlayer() }.getOrDefault(false)
             PlayerChoice.EXO -> false
         }
-        val s: Screen = (if (vlcWanted) VlcScreen.create(h, events) else null) ?: ExoScreen(c, h, events)
+        val s: Screen = (if (vlcWanted) VlcScreen.create(h, events, Settings.driveSpeed(c)) else null) ?: ExoScreen(c, h, events)
         screen = s
         h.showFullScreen(s.view, Runnable { s.back() })
         return s

@@ -813,15 +813,14 @@ class YouTubePlugin : DriveDeckPlugin, PluginHost.Listener {
         status.setPadding(0, px(6), 0, 0)
         col.addView(status)
 
-        col.addView(sectionTitle(c, h, "Player"))
         val vlc = runCatching { h.hasVideoPlayer() }.getOrDefault(false)
-        col.addView(choiceRow(c, PlayerChoice.values().map { it.label }, Settings.player(c).ordinal) { i ->
-            Settings.setPlayer(c, PlayerChoice.values()[i]); buildSettings()
-        })
-        col.addView(note(c, h, when {
-            vlc -> "Automatic uses VLC from the Video plugin (installed), else the built-in player."
-            else -> "Automatic uses VLC when the Video plugin is installed (it isn't), else the built-in ExoPlayer."
-        }).apply { setPadding(0, px(8), 0, 0) })
+        if (vlc) {
+            col.addView(sectionTitle(c, h, "Player"))
+            col.addView(choiceRow(c, PlayerChoice.values().map { it.label }, Settings.player(c).ordinal) { i ->
+                Settings.setPlayer(c, PlayerChoice.values()[i]); buildSettings()
+            })
+            col.addView(note(c, h, "Automatic uses VLC from the Video plugin (installed), else the built-in player.").apply { setPadding(0, px(8), 0, 0) })
+        }
 
         col.addView(sectionTitle(c, h, "Playback quality"))
         col.addView(note(c, h, "Highest picture quality to stream. Change it while playing with the quality button (built-in player)."))
@@ -840,8 +839,8 @@ class YouTubePlugin : DriveDeckPlugin, PluginHost.Listener {
         col.addView(switchRow(c, h, "Autoplay", "Play the next video in the queue when one ends.", Settings.autoNext(c)) { _, on -> Settings.setAutoNext(c, on) })
         col.addView(switchRow(c, h, "Captions", "Show subtitles when the video has them.", Settings.captions(c)) { _, on -> Settings.setCaptions(c, on) })
 
-        col.addView(sectionTitle(c, h, "While driving"))
-        col.addView(note(c, h, "Hide the picture at this speed; sound keeps playing (built-in player; VLC uses the Video plugin's setting)."))
+        col.addView(sectionTitle(c, h, "Hide the picture above"))
+        col.addView(note(c, h, "While driving, only the sound plays (the picture is covered). Used for VLC too when it's playing YouTube."))
         col.addView(choiceRow(c, Settings.DRIVE_SPEEDS.map { if (it == 0) "Never" else "$it km/h" }, Settings.DRIVE_SPEEDS.indexOf(Settings.driveSpeed(c))) { i ->
             Settings.setDriveSpeed(c, Settings.DRIVE_SPEEDS[i])
         })

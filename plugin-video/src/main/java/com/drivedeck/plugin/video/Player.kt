@@ -96,6 +96,8 @@ internal class Player(
     private var spuDelayUs = 0L
     private var resumeOnFocus = false
     private var started = false // the current video has shown its first picture
+    /** Set by another plugin's controller (API 7.2) to use its own setting instead of [Prefs.DRIVE_SPEED]. */
+    private var hideAboveSpeedOverride: Int? = null
 
     /** Still loading long after opening: tell the user instead of spinning forever. */
     private val slowStart = Runnable {
@@ -287,6 +289,12 @@ internal class Player(
         }
     }
 
+    /** API 7.2: the plugin driving this player wants its own "hide above speed" setting used. */
+    fun setHideAboveSpeedOverride(kmh: Int) {
+        hideAboveSpeedOverride = kmh
+        onDriveUpdate(host.speedKmh(), null)
+    }
+
     /** API 7: play a stream for another plugin (it handles next/previous/the queue). */
     fun playExternal(item: com.drivedeck.plugin.api.VideoItem) {
         if (closed) return
@@ -468,7 +476,7 @@ internal class Player(
     // ------------------------------------------------------------------ driving
 
     override fun onDriveUpdate(speedKmh: Float?, bearing: Float?) {
-        val limit = intArrayOf(0, 5, 10, 20)[Prefs.get(ctx, Prefs.DRIVE_SPEED)]
+        val limit = hideAboveSpeedOverride ?: intArrayOf(0, 5, 10, 20)[Prefs.get(ctx, Prefs.DRIVE_SPEED)]
         val hide = limit > 0 && (speedKmh ?: 0f) >= limit
         driveCover.visibility = if (hide) View.VISIBLE else View.GONE
     }

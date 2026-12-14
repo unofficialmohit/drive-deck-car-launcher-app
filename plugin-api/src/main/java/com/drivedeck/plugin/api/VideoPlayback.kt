@@ -58,6 +58,15 @@ abstract class VideoController {
      * guard the call (an older DriveDeck lacks the method).
      */
     open fun showMessage(text: String) = Unit
+
+    /**
+     * New in plugin API 7.2: override the provider's own "hide the picture above
+     * this speed" setting with the caller's, in km/h (0 = never hide). Call once
+     * after obtaining the controller. Video plugins built before this ignore it
+     * and keep hiding at their own setting; guard the call (an older one lacks
+     * the method).
+     */
+    open fun setHideAboveSpeed(kmh: Int) = Unit
 }
 
 /**

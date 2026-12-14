@@ -109,7 +109,7 @@ internal class VlcScreen(private val controller: VideoController, private val ho
     override fun release() = controller.release()
 
     companion object {
-        fun create(host: PluginHost, events: ScreenEvents): VlcScreen? {
+        fun create(host: PluginHost, events: ScreenEvents, hideAboveSpeedKmh: Int): VlcScreen? {
             val c = runCatching {
                 host.videoPlayer(object : VideoEvents() {
                     override fun onEnded() = events.onEnded()
@@ -121,6 +121,9 @@ internal class VlcScreen(private val controller: VideoController, private val ho
                         events.onError(message, if (Connectivity.connected()) ErrorKind.OTHER else ErrorKind.NETWORK)
                 })
             }.getOrNull() ?: return null
+            // VideoController.setHideAboveSpeed is new in plugin API 7.2: an older Video plugin lacks it,
+            // and would otherwise keep hiding at its own "Hide the picture above" setting instead of ours.
+            runCatching { c.setHideAboveSpeed(hideAboveSpeedKmh) }
             return VlcScreen(c, host)
         }
     }

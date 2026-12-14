@@ -70,7 +70,7 @@ jobs:
 
       - name: Build release APKs
         run: |
-          tasks=":app:assembleRelease"
+          tasks=":app:assembleRelease :device-control-phone:assembleRelease"
           for m in ${{ steps.modules.outputs.plugins }}; do tasks="$tasks :$m:assembleRelease"; done
           ./gradlew $tasks
 
@@ -80,6 +80,7 @@ jobs:
           name: drivedeck-release-apks
           path: |
             app/build/outputs/apk/release/*.apk
+            device-control-phone/build/outputs/apk/release/*.apk
             plugin-*/build/outputs/apk/release/*.apk
 
       - name: Publish each APK to its own version release
@@ -104,6 +105,9 @@ jobs:
 
           v=$(./gradlew -q :app:printVersionName | tail -n1)
           publish app "drivedeck-v$v" "DriveDeck $v" true
+
+          v=$(./gradlew -q :device-control-phone:printVersionName | tail -n1)
+          publish device-control-phone "device-control-v$v" "DriveDeck Device Control $v" false
 
           for m in ${{ steps.modules.outputs.plugins }}; do
             v=$(./gradlew -q ":$m:printVersionName" | tail -n1)

@@ -77,7 +77,7 @@ internal object Settings {
     fun captions(c: Context) = p(c).getBoolean("captions", false)
     fun setCaptions(c: Context, on: Boolean) = p(c).edit().putBoolean("captions", on).apply()
 
-    /** Hide the picture at or above this speed (built-in player); 0 = never. */
+    /** Hide the picture at or above this speed (built-in player and VLC); 0 = never. */
     fun driveSpeed(c: Context) = p(c).getInt("drive_speed", 10)
     fun setDriveSpeed(c: Context, v: Int) = p(c).edit().putInt("drive_speed", v).apply()
 
