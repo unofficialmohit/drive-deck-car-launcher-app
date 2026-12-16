@@ -8,6 +8,7 @@
     <string name="dc_allow_control">Let your phone control this unit</string>
     <string name="dc_allow_control_sub">Starts this unit\'s screen and waits for your phone to connect</string>
     <string name="dc_accessibility_needed">Turn on Device Control in Accessibility settings so touches from your phone can reach this unit.</string>
+    <string name="dc_accessibility_missing">This unit\'s maker has removed the Accessibility settings screen. Turn it on from a computer connected with adb instead (this replaces any other accessibility service that is on):\n\nadb shell settings put secure enabled_accessibility_services %1$s\nadb shell settings put secure accessibility_enabled 1\n\nThen reopen this screen.</string>
     <string name="dc_open_accessibility">Open Accessibility settings</string>
     <string name="dc_status_idle">Not sharing. Open the Device Control phone app and tap Control this unit, or tap below to share your phone\'s screen here instead.</string>
     <string name="dc_status_listening">Waiting for your phone to connect…</string>

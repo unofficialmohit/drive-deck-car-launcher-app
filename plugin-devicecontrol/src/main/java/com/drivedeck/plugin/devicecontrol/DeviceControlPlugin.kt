@@ -74,14 +74,24 @@ class DeviceControlPlugin : DriveDeckPlugin {
         col.addView(stopBtn, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = px(16) })
 
         accessibilityCard = card(context, host, ::px).also { card ->
-            card.addView(TextView(context).apply {
+            val message = TextView(context).apply {
                 text = context.getString(R.string.dc_accessibility_needed)
                 setTextColor(host.textPrimaryColor())
                 textSize = 14f
-            })
+            }
+            card.addView(message)
             card.addView(Button(context).apply {
                 text = context.getString(R.string.dc_open_accessibility)
-                setOnClickListener { runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                setOnClickListener {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e: Exception) {
+                        // Some head units disable this screen; a computer with adb is the only way left.
+                        message.text = context.getString(R.string.dc_accessibility_missing, ControlAccessibilityService.componentName(context))
+                        message.setTextIsSelectable(true)
+                        visibility = View.GONE
+                    }
+                }
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(10) })
         }
         col.addView(accessibilityCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(16) })

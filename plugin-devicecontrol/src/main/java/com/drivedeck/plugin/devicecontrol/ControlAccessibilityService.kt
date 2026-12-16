@@ -95,8 +95,11 @@ class ControlAccessibilityService : AccessibilityService() {
 
         @Volatile var captureSize: Pair<Int, Int>? = null
 
+        fun componentName(context: android.content.Context): String =
+            android.content.ComponentName(context, ControlAccessibilityService::class.java).flattenToString()
+
         fun isEnabled(context: android.content.Context): Boolean {
-            val target = android.content.ComponentName(context, ControlAccessibilityService::class.java).flattenToString()
+            val target = componentName(context)
             val enabled = android.provider.Settings.Secure.getString(
                 context.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
             ) ?: return false
