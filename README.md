@@ -18,6 +18,47 @@ No Google Play Services and no account. Nothing is tracked or uploaded.
 
 ---
 
+## Download
+
+Tap a link to download the APK, then open it to install. Most car head units need the **32-bit** one. See [Which APK do I download?](#which-apk-do-i-download) if you're not sure.
+
+<!-- DOWNLOADS:START (made by .github/scripts/update_downloads.py: don't edit by hand) -->
+
+### DriveDeck (the launcher)
+
+| Version | Most head units (32-bit) | Newer units and phones (64-bit) | Not sure? (works on all) |
+|:---:|:---:|:---:|:---:|
+| 1.2.0 | [**⬇&nbsp;Download**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/drivedeck-v1.2.0/DriveDeck-1.2.0-armeabi-v7a-release.apk) (767&nbsp;KB) | [**⬇&nbsp;Download**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/drivedeck-v1.2.0/DriveDeck-1.2.0-arm64-v8a-release.apk) (767&nbsp;KB) | [**⬇&nbsp;Download**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/drivedeck-v1.2.0/DriveDeck-1.2.0-universal-release.apk) (767&nbsp;KB) |
+
+Intel-based units (rare): [x86](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/drivedeck-v1.2.0/DriveDeck-1.2.0-x86-release.apk) · [x86_64](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/drivedeck-v1.2.0/DriveDeck-1.2.0-x86_64-release.apk)
+
+### Plugins (optional)
+
+Install DriveDeck first, then any plugin you like: it appears in DriveDeck's **Plugins** tab.
+
+| Plugin | What it does | Version | Download |
+|---|---|:---:|---|
+| **Background** | Faint drifting icons behind DriveDeck: music, nature, sky and more | 1.0.0 | [**⬇&nbsp;All units**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-pattern-v1.0.0/DriveDeck-Plugin-Background-1.0.0-release.apk) (78&nbsp;KB) |
+| **Cast Screen** | Show your phone on this screen: AirPlay for iPhone, Cast Screen (Miracast) for Android and Windows, and DLNA video links | 1.0.0 | [**⬇&nbsp;32-bit**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-castscreen-v1.0.0/DriveDeck-Plugin-CastScreen-1.0.0-armeabi-v7a-release.apk) (4.1&nbsp;MB)<br>[**⬇&nbsp;64-bit**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-castscreen-v1.0.0/DriveDeck-Plugin-CastScreen-1.0.0-arm64-v8a-release.apk) (5.3&nbsp;MB) |
+| **Compass** | Heading and direction | 1.0.0 | [**⬇&nbsp;All units**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-compass-v1.0.0/DriveDeck-Plugin-Compass-1.0.0-release.apk) (15&nbsp;KB) |
+| **Device Control** | Share this unit's screen to your phone, or your phone's screen to this unit, over Wi-Fi | 1.0.0 | [**⬇&nbsp;All units**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-devicecontrol-v1.0.0/DriveDeck-Plugin-DeviceControl-1.0.0-release.apk) (38&nbsp;KB) |
+| **Lyrics** | Synced lyrics for your songs, offline or from the web | 1.0.0 | [**⬇&nbsp;All units**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-lyrics-v1.0.0/DriveDeck-Plugin-Lyrics-1.0.0-release.apk) (53&nbsp;KB) |
+| **Online songs** | Search and play Hindi, Punjabi and English songs online (JioSaavn, YouTube Music, Audius). Downloads, lyrics and a play queue. | 1.0.0 | [**⬇&nbsp;All units**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-online-v1.0.0/DriveDeck-Plugin-Online-1.0.0-release.apk) (72&nbsp;KB) |
+| **Stopwatch** | Lap timer for your drive | 1.0.0 | [**⬇&nbsp;All units**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-stopwatch-v1.0.0/DriveDeck-Plugin-Stopwatch-1.0.0-release.apk) (16&nbsp;KB) |
+| **Video player** | Videos and video songs from the unit, USB and SD card, full screen with VLC: subtitles, audio tracks, speed and volume boost. | 1.1.0 | [**⬇&nbsp;32-bit**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-video-v1.1.0/DriveDeck-Plugin-Video-1.1.0-armeabi-v7a-release.apk) (20.7&nbsp;MB)<br>[**⬇&nbsp;64-bit**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-video-v1.1.0/DriveDeck-Plugin-Video-1.1.0-arm64-v8a-release.apk) (24.4&nbsp;MB) |
+| **Visualizer** | Music that moves: 15 styles | 1.0.0 | [**⬇&nbsp;All units**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-visualizer-v1.0.0/DriveDeck-Plugin-Visualizer-1.0.0-release.apk) (34&nbsp;KB) |
+| **YouTube** | Search YouTube and play videos with related videos queued. Downloads go to Movies/YouTube. | 1.1.0 | [**⬇&nbsp;All units**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/plugin-youtube-v1.1.0/DriveDeck-Plugin-YouTube-1.1.0-release.apk) (1.9&nbsp;MB) |
+
+### For your phone
+
+| App | What it does | Version | Download |
+|---|---|:---:|:---:|
+| **DriveDeck Device Control** | Install it on your phone to use the Device Control plugin | 1.0.0 | [**⬇&nbsp;Download**](https://github.com/unofficialmohit/drive-deck-car-launcher-app/releases/download/device-control-v1.0.0/DriveDeck-DeviceControl-1.0.0-release.apk) (41&nbsp;KB) |
+
+<!-- DOWNLOADS:END -->
+
+---
+
 ## Contents
 
 1. [Requirements](#requirements)
@@ -46,7 +87,7 @@ DriveDeck is landscape only. It runs on a phone, but it is designed for a head u
 
 ## Which APK do I download?
 
-DriveDeck and each plugin have their own GitHub release, tagged with their own version: `drivedeck-v1.0.1`, `plugin-compass-v1.0.0`, `plugin-stopwatch-v1.0.0`, and so on. Plugin APKs (`DriveDeck-Plugin-<Name>-<version>-release.apk`) work on every processor type.
+The [Download](#download) tables link to the newest version of everything. Older versions are on the releases page: DriveDeck and each plugin have their own GitHub release, tagged with their own version: `drivedeck-v1.0.1`, `plugin-compass-v1.0.0`, `plugin-stopwatch-v1.0.0`, and so on. Most plugin APKs (`DriveDeck-Plugin-<Name>-<version>-release.apk`) work on every processor type; Video player and Cast Screen come in a 32-bit and a 64-bit version, like DriveDeck.
 
 Every DriveDeck release ships one APK per processor type. Pick the one that matches your unit:
 

@@ -24,9 +24,12 @@ internal class VlcLinkPlayer private constructor(private val env: CastEnv) : Lin
         ended = false
         started = false
         controller.play(
+            // Every argument, no defaults: the constructor Kotlin makes for defaults takes a Kotlin
+            // class that R8 renames in DriveDeck's release build, so it can't be found from here.
             VideoItem(
                 key = "cast:$url", title = title, subtitle = "Cast from your phone", url = url,
-                userAgent = headers["User-Agent"], startMs = startMs.coerceAtLeast(0),
+                audioUrl = null, userAgent = headers["User-Agent"], startMs = startMs.coerceAtLeast(0),
+                subtitleUrl = null, hasPrevious = false, hasNext = false,
             ),
         )
     }

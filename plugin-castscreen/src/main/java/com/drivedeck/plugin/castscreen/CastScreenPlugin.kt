@@ -56,6 +56,8 @@ class CastScreenPlugin : DriveDeckPlugin, PluginHost.Listener {
     private var setupResult: TextView? = null
     private val setupInputs = ArrayList<View>()
     private var rootBtn: TextView? = null
+    private var pairForm: View? = null
+    private var pairedBox: View? = null
     private var shizukuBtn: TextView? = null
     private var busy = false
 
@@ -226,7 +228,7 @@ class CastScreenPlugin : DriveDeckPlugin, PluginHost.Listener {
         val status = u.title("", 15f)
         statusRow.addView(status, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(statusRow)
-        val address = TextView(c).apply { textSize = 15f; typeface = Typeface.MONOSPACE; setPadding(u.px(18), u.px(2), 0, 0) }
+        val address = TextView(c).apply { textSize = 15f; typeface = Typeface.MONOSPACE; setTextColor(u.h.textSecondaryColor()); setPadding(u.px(18), u.px(2), 0, 0) }
         card.addView(address)
         val hint = u.note("").apply { setPadding(0, u.px(12), 0, 0) }
         card.addView(hint)
@@ -258,6 +260,7 @@ class CastScreenPlugin : DriveDeckPlugin, PluginHost.Listener {
             tile.address.visibility = if (st.address.isNullOrEmpty()) View.GONE else View.VISIBLE
             tile.hint.text = when {
                 st.state == State.OFF -> "Turned off · tap to change"
+                protocol == Settings.MIRACAST && st.state == State.NEEDS_SETUP && hub.access.blocked() -> "Use AirPlay or DLNA instead · tap for details"
                 protocol == Settings.MIRACAST && st.state == State.NEEDS_SETUP -> "Needs one-time setup · tap to open"
                 protocol == Settings.AIRPLAY -> "On iPhone: Control Centre → Screen Mirroring → “$name”"
                 protocol == Settings.MIRACAST -> "On the phone: Cast / Smart View / Screen Cast → “$name”"
@@ -314,6 +317,7 @@ class CastScreenPlugin : DriveDeckPlugin, PluginHost.Listener {
         settingsScroll?.removeAllViews()
         settingsScroll?.addView(col)
         refreshSetup()
+        hub.access.checkPaired()
     }
 
     private fun buildSetup(u: Ui, col: LinearLayout, access: MiracastAccess) {
@@ -338,26 +342,24 @@ class CastScreenPlugin : DriveDeckPlugin, PluginHost.Listener {
 
         // 1. Network ADB (this unit's own ADB over TCP).
         col.addView(u.title("Network ADB").apply { setPadding(0, u.px(18), 0, 0) })
-        col.addView(u.note("If ADB over network is on (Developer options), or after “adb tcpip 5555” from a computer. Usually 127.0.0.1 : 5555."))
+        col.addView(u.note("If ADB over network (TCP) is on, enter its port and tap Connect. This unit's address is filled in for you, and a port that works is remembered."))
         val adbRow = u.horizontal().apply { setPadding(0, u.px(8), 0, 0) }
-        val hostField = u.field("IP address", Settings.adbHost(c))
         val portField = u.field("Port", Settings.adbPort(c).toString(), numeric = true)
-        adbRow.addView(hostField, LinearLayout.LayoutParams(0, u.px(46), 1f))
-        adbRow.addView(portField, LinearLayout.LayoutParams(u.px(110), u.px(46)).apply { marginStart = u.px(8) })
+        adbRow.addView(portField, LinearLayout.LayoutParams(u.px(150), u.px(46)))
         val connectBtn = u.button("Connect") {
-            val hostText = hostField.text.toString().trim().ifEmpty { "127.0.0.1" }
-            val port = portField.text.toString().toIntOrNull()?.takeIf { it in 1..65535 } ?: 5555
-            Settings.setAdb(c, hostText, port)
-            run("Connecting to $hostText:$port…") { done -> access.connectAdb(hostText, port, done) }
+            val port = portField.text.toString().trim().toIntOrNull()
+            if (port == null || port !in 1..65535) { showResult(false, "Enter the ADB port (usually 5555)"); return@button }
+            run("Connecting to port $port…") { done -> access.connectAdb("127.0.0.1", port, done) }
         }
         adbRow.addView(connectBtn, LinearLayout.LayoutParams(-2, u.px(46)).apply { marginStart = u.px(8) })
         col.addView(adbRow)
-        setupInputs += listOf(hostField, portField, connectBtn)
+        setupInputs += listOf(portField, connectBtn)
 
         // 2. Wireless debugging pairing (Android 11+).
         if (Build.VERSION.SDK_INT >= 30) {
             col.addView(u.title("Wireless debugging (Android 11+)").apply { setPadding(0, u.px(18), 0, 0) })
-            col.addView(u.note("On this unit: Developer options → Wireless debugging → Pair device with pairing code. Enter the port and the 6-digit code it shows (the unit can stay on any Wi-Fi)."))
+            val form = u.vertical()
+            form.addView(u.note("On this unit: Developer options → Wireless debugging → Pair device with pairing code. Enter the port and the 6-digit code it shows (the unit can stay on any Wi-Fi)."))
             val pairRow = u.horizontal().apply { setPadding(0, u.px(8), 0, 0) }
             val pairPort = u.field("Pairing port", "", numeric = true)
             val code = u.field("Pairing code", "", numeric = true)
@@ -370,10 +372,20 @@ class CastScreenPlugin : DriveDeckPlugin, PluginHost.Listener {
                 run("Pairing…") { done -> access.pairAdb("127.0.0.1", p, k, done) }
             }
             pairRow.addView(pairBtn, LinearLayout.LayoutParams(-2, u.px(46)).apply { marginStart = u.px(8) })
-            col.addView(pairRow)
+            form.addView(pairRow)
             val devBtn = u.chip("Open Developer options") { openDeveloperOptions(c) }
             u.styleChip(devBtn, false)
-            col.addView(devBtn, LinearLayout.LayoutParams(-2, u.px(40)).apply { topMargin = u.px(8) })
+            form.addView(devBtn, LinearLayout.LayoutParams(-2, u.px(40)).apply { topMargin = u.px(8) })
+            col.addView(form)
+            // Already paired: no port or code needed, just Allow.
+            val paired = u.vertical()
+            paired.addView(u.note("This device is already paired. Tap Allow to turn on Cast Screen (Wireless debugging must be on)."))
+            val allowBtn = u.button("Allow") { run("Connecting to Wireless debugging…") { done -> access.allowPaired(done) } }
+            paired.addView(allowBtn, LinearLayout.LayoutParams(-2, u.px(46)).apply { topMargin = u.px(8) })
+            col.addView(paired)
+            pairForm = form
+            pairedBox = paired
+            setupInputs += allowBtn
             setupInputs += listOf(pairPort, code, pairBtn, devBtn)
         }
 
@@ -441,7 +453,7 @@ class CastScreenPlugin : DriveDeckPlugin, PluginHost.Listener {
             MiracastAccess.Mode.CHECKING -> "Checking…"
             MiracastAccess.Mode.FIRMWARE -> "Built-in Miracast screen found: no setup needed"
             MiracastAccess.Mode.HELPER -> "Cast permission is allowed"
-            MiracastAccess.Mode.NONE -> "Not allowed yet"
+            MiracastAccess.Mode.NONE -> if (runCatching { access.blocked() }.getOrDefault(false)) "Not supported by this unit's Android" else "Not allowed yet"
         }
         setupDetail?.text = runCatching { access.detail() }.getOrDefault("")
         (setupDot?.background as? GradientDrawable)?.setColor(
@@ -451,6 +463,9 @@ class CastScreenPlugin : DriveDeckPlugin, PluginHost.Listener {
                 MiracastAccess.Mode.NONE -> 0xFFE0A030.toInt()
             },
         )
+        val isPaired = runCatching { access.isPaired() }.getOrDefault(false)
+        pairForm?.visibility = if (isPaired) View.GONE else View.VISIBLE
+        pairedBox?.visibility = if (isPaired) View.VISIBLE else View.GONE
         val canAct = !allowed && !busy
         for (v in setupInputs) u.setEnabledLook(v, canAct)
         rootBtn?.let { u.setEnabledLook(it, canAct && runCatching { access.rootAvailable() }.getOrDefault(false)) }

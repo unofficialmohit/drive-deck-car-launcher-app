@@ -72,7 +72,7 @@ class MiracastReceiver(private val env: CastEnv, private val access: MiracastAcc
         }
         error?.let { return Status(State.ERROR, it, address()) }
         return when (runCatching { access.mode() }.getOrDefault(MiracastAccess.Mode.NONE)) {
-            MiracastAccess.Mode.NONE -> Status(State.NEEDS_SETUP, "Needs setup")
+            MiracastAccess.Mode.NONE -> Status(State.NEEDS_SETUP, if (runCatching { access.blocked() }.getOrDefault(false)) "Not supported by this unit's Android" else "Needs setup")
             MiracastAccess.Mode.CHECKING -> Status(State.STARTING, "Checking…")
             else -> Status(State.LISTENING, "Listening", address())
         }

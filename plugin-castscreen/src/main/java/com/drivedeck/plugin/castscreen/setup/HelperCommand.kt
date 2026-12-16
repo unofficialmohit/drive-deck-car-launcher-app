@@ -31,15 +31,20 @@ internal object HelperCommand {
     /** Shell command (for sh -c) that starts the helper detached from the caller. */
     fun shell(c: Context): String =
         "CLASSPATH=${apkPath(c)} setsid /system/bin/app_process / ${HelperMain.CLASS_NAME} --token ${token(c)}" +
-            " </dev/null >/dev/null 2>&1 &"
+            " </dev/null >/dev/null 2>&1 & sleep 1"
 
     /** For our own launchers: also works where the shell has no setsid (falls back to nohup). */
     fun shellRobust(c: Context): String = shellRobust(apkPath(c), token(c))
 
+    /**
+     * When this shell exits, adbd closes its terminal, and the hang-up kills the helper if it
+     * hasn't detached yet. So hang-ups are ignored (inherited by the helper) and the shell
+     * stays a moment.
+     */
     fun shellRobust(apk: String, token: String): String =
-        "S=setsid; command -v setsid >/dev/null 2>&1 || S=nohup; " +
+        "trap '' HUP; S=setsid; command -v setsid >/dev/null 2>&1 || S=nohup; " +
             "CLASSPATH=$apk \$S /system/bin/app_process / ${HelperMain.CLASS_NAME} --token $token" +
-            " </dev/null >/dev/null 2>&1 &"
+            " </dev/null >/dev/null 2>&1 & sleep 1"
 
     /** Tokens are ours (hex): anything else is refused before it reaches a shell. */
     fun validToken(t: String?): Boolean = t != null && t.length in 32..64 && t.all { it in '0'..'9' || it in 'a'..'f' }

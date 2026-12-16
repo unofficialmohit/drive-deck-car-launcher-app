@@ -14,9 +14,11 @@ import com.drivedeck.plugin.castscreen.setup.adb.AdbMdns
 import com.drivedeck.plugin.castscreen.setup.adb.AdbPairing
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.util.concurrent.Executors
+import javax.net.ssl.SSLException
 
 /**
  * Makes this unit visible as a Miracast display (see [MiracastAccess]): finds the firmware's
@@ -34,6 +36,8 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
     private var pong: JSONObject? = null
     private var helperError: String? = null
     private var restartAskedFor = -1
+    /** The helper ran, but Android refused to let it be a display. */
+    @Volatile private var helperRefused = false
 
     private val firmware = FirmwareSink(ctx, ::onFirmwareJoin, ::onFirmwareLeave)
     private var fwResult: FirmwareSink.Result? = null
@@ -43,6 +47,9 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
     private var name = ""
     private var hint: String? = null
     private var shizuku: ShizukuLauncher? = null
+    private var checkingPaired = false
+    /** Bumped when a setup action learns the pairing state: an older background check is then ignored. */
+    @Volatile private var pairingChanges = 0
 
     private val recheck = object : Runnable {
         override fun run() {
@@ -61,6 +68,21 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
         else -> Mode.NONE
     }
 
+    override fun blocked(): Boolean = !helperUp && (helperRefused || shellLacksPermission)
+
+    /**
+     * The ADB user's permissions can be read without ADB. Android 11+ may hide the package
+     * from us, which looks like "denied": then only the helper can tell.
+     */
+    private val shellLacksPermission: Boolean by lazy {
+        Build.VERSION.SDK_INT < 30 && runCatching {
+            ctx.packageManager.checkPermission("android.permission.CONFIGURE_WIFI_DISPLAY", "com.android.shell") != PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+    }
+
+    private fun refusedText() = "Android ${Build.VERSION.RELEASE} on this unit doesn't let apps be a Miracast screen, even through ADB " +
+        "(Android 14 and later do). AirPlay and DLNA work without it."
+
     override fun detail(): String {
         hint?.let { return it }
         return when (mode()) {
@@ -68,6 +90,7 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
             Mode.FIRMWARE -> "Built-in display · phones connect through Android's own Wi-Fi Direct (accept its prompt if one appears)"
             Mode.HELPER -> helperDetail()
             Mode.NONE -> when {
+                blocked() -> refusedText()
                 fwResult == FirmwareSink.Result.WIFI_OFF -> "Not allowed yet · Wi-Fi is off: turn it on (Wi-Fi Direct needs it)"
                 fwResult == FirmwareSink.Result.UNKNOWN && Build.VERSION.SDK_INT >= 33 && !nearbyGranted() ->
                     "Not allowed yet · allow “Nearby devices” for DriveDeck so a built-in display can be detected"
@@ -108,7 +131,10 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
         if (started) return
         started = true
         val l = HelperLink(HelperCommand.token(ctx), object : HelperLink.Listener {
-            override fun onLinkState(up: Boolean, pong: JSONObject?) { main.post { onLink(up, pong) } }
+            override fun onLinkState(up: Boolean, pong: JSONObject?) {
+                if (pong?.optBoolean("refused") == true) helperRefused = true
+                main.post { onLink(up, pong) }
+            }
             override fun onEvent(type: String, data: JSONObject) { main.post { onHelperEvent(type, data) } }
         })
         link = l
@@ -157,8 +183,15 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
 
     // ------------------------------------------------------------------ helper link
 
-    private fun onLink(up: Boolean, p: JSONObject?) {
+    private fun onLink(linkUp: Boolean, p: JSONObject?) {
         if (!started) return
+        // A helper Android refused is no use: don't show it as allowed, and don't leave it running.
+        val refused = linkUp && p?.optBoolean("refused") == true
+        if (refused) {
+            linkTried = true
+            link?.send("quit")
+        }
+        val up = linkUp && !refused
         val was = helperUp
         val oldPong = pong
         helperUp = up
@@ -166,6 +199,7 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
         if (up) linkTried = true
         if (up && !was) {
             helperError = null
+            Settings.prefs(ctx).edit().putInt(KEY_HELPER_BOOT, bootCount()).apply()
             if (name.isNotEmpty()) link?.send("name $name")
             link?.send(if (advertising) "advertise on" else "advertise off")
             updateFirmwareWatch()
@@ -220,12 +254,25 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
             main.post {
                 if (!started) return@post
                 val old = fwResult
-                fwResult = r
+                fwResult = if (r == FirmwareSink.Result.SINK && helperRanThisBoot()) FirmwareSink.Result.NOT_SINK else r
                 updateFirmwareWatch()
                 if (old != r) changed()
             }
         }
     }
+
+    /**
+     * A helper that is killed (not quit) leaves its display info set in Android until a reboot,
+     * which looks just like a built-in display. So once our helper has run, don't trust it.
+     */
+    private fun helperRanThisBoot(): Boolean {
+        val boot = bootCount()
+        return boot > 0 && Settings.prefs(ctx).getInt(KEY_HELPER_BOOT, 0) == boot
+    }
+
+    /** Android 7+; 0 when unknown. */
+    private fun bootCount(): Int =
+        android.provider.Settings.Global.getInt(ctx.contentResolver, "boot_count", 0)
 
     private fun updateFirmwareWatch() {
         firmware.watch(started && advertising && !helperUp && fwResult == FirmwareSink.Result.SINK)
@@ -268,8 +315,13 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             val l = link ?: break
+            if (helperRefused) {
+                finish(done, false, "$method worked, but Android refused: ${refusedText()}")
+                return
+            }
             l.hurry()
-            if (l.up) {
+            // Wait until the helper knows whether Android lets it be a display.
+            if (l.up && l.lastPong?.optBoolean("checked", true) == true) {
                 val pid = l.lastPong?.optInt("pid", -1) ?: -1
                 Settings.prefs(ctx).edit().putString(KEY_METHOD, method).putInt(KEY_METHOD_PID, pid).apply()
                 finish(done, true, "Cast permission is allowed ($method)")
@@ -294,9 +346,11 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
             finish(done, false, "No answer from $host:$port")
             return@execute
         }
+        Settings.setAdbPort(ctx, port) // it works: filled in next time
+        helperRefused = false
         client.use { it.shell(HelperCommand.shellRobust(ctx)) }
         setHint("Starting Cast Screen's helper…")
-        verify("network ADB", 8000, done, "ADB worked, but the helper didn't start. Try again, or use the command for a computer.")
+        verify("Network ADB", 20_000, done, "ADB worked, but the helper didn't start. Try again, or use the command for a computer.")
     }
 
     override fun pairAdb(host: String, pairingPort: Int, code: String, done: (Boolean, String) -> Unit) = execute(done) {
@@ -312,19 +366,86 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
             finish(done, false, "The pairing port $pairingPort isn't open: keep the “Pair device with pairing code” box open and check the port")
             return@execute
         }
+        pairingChanges++
+        setPaired(true)
         setHint("Paired. Finding the Wireless debugging port…")
-        val prefs = Settings.prefs(ctx)
-        val port = AdbMdns.findConnectPort(ctx) ?: prefs.getInt(KEY_TLS_PORT, 0).takeIf { it > 0 }
-        if (port == null) {
-            finish(done, false, "Paired, but the Wireless debugging port wasn't found. Enter the port shown under “IP address & Port” in Network ADB above (IP 127.0.0.1) and tap Connect.")
-            return@execute
+        startThroughPaired(host, key, done,
+            "Paired, but the Wireless debugging port wasn't found. Make sure Wireless debugging is on, then tap Allow.")
+    }
+
+    override fun isPaired(): Boolean = Settings.prefs(ctx).getBoolean(KEY_PAIRED, false)
+
+    private fun setPaired(paired: Boolean) {
+        if (isPaired() == paired) return
+        Settings.prefs(ctx).edit().putBoolean(KEY_PAIRED, paired).apply()
+        notifyChanged()
+    }
+
+    override fun checkPaired() {
+        if (Build.VERSION.SDK_INT < 30 || helperUp || checkingPaired) return
+        checkingPaired = true
+        val before = pairingChanges
+        // Not on [io]: finding the port can take seconds and must not hold up the buttons.
+        Thread({
+            val paired = try {
+                openPaired(LOCALHOST, AdbKey.load(File(ctx.filesDir, "adb")))?.use { true }
+            } catch (e: SSLException) {
+                false // adbd doesn't know our key: never paired, or removed in Developer options
+            } catch (e: Exception) {
+                null // Wireless debugging is off or unreachable: keep what we knew
+            }
+            main.post {
+                checkingPaired = false
+                if (started && paired != null && before == pairingChanges) setPaired(paired)
+            }
+        }, "cast-paired").apply { isDaemon = true }.start()
+    }
+
+    override fun allowPaired(done: (Boolean, String) -> Unit) = execute(done) {
+        setHint("Connecting to Wireless debugging…")
+        startThroughPaired(LOCALHOST, AdbKey.load(File(ctx.filesDir, "adb")), done,
+            "Wireless debugging wasn't found. Turn it on in Developer options, then tap Allow again.")
+    }
+
+    private fun startThroughPaired(host: String, key: AdbKey, done: (Boolean, String) -> Unit, notFound: String) {
+        val client = try {
+            openPaired(host, key)
+        } catch (e: SSLException) {
+            pairingChanges++
+            setPaired(false)
+            finish(done, false, "This unit no longer accepts the earlier pairing. Pair again with a new code.")
+            return
+        } catch (e: ConnectException) {
+            null
         }
-        prefs.edit().putInt(KEY_TLS_PORT, port).apply()
-        setHint("Connecting to Wireless debugging (port $port)…")
-        val client = AdbClient.connect(host, port, key)
+        if (client == null) {
+            finish(done, false, notFound)
+            return
+        }
+        helperRefused = false
         client.use { it.shell(HelperCommand.shellRobust(ctx)) }
         setHint("Starting Cast Screen's helper…")
         verify("Wireless debugging", 8000, done, "Wireless debugging worked, but the helper didn't start. Try again.")
+    }
+
+    /**
+     * Connects with the paired key: the last known port first, then the announced one (it changes
+     * whenever Wireless debugging is turned on). Null: no port found. SSLException: not paired.
+     */
+    private fun openPaired(host: String, key: AdbKey): AdbClient? {
+        val prefs = Settings.prefs(ctx)
+        val last = prefs.getInt(KEY_TLS_PORT, 0)
+        if (last > 0) {
+            try {
+                return AdbClient.connect(host, last, key)
+            } catch (e: IOException) {
+                // An old port (closed, or something else's by now): look for the current one.
+            }
+        }
+        val port = AdbMdns.findConnectPort(ctx) ?: return null
+        val client = AdbClient.connect(host, port, key)
+        prefs.edit().putInt(KEY_TLS_PORT, port).apply()
+        return client
     }
 
     override fun rootAvailable(): Boolean = RootLauncher.available()
@@ -332,6 +453,7 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
     override fun useRoot(done: (Boolean, String) -> Unit) = execute(done) {
         setHint("Asking for root… allow DriveDeck in the root prompt.")
         val cmd = HelperCommand.shellRobust(ctx)
+        helperRefused = false
         val code = RootLauncher.run(cmd, asShell = true)
         if (code == null) {
             finish(done, false, "Root wasn't granted (or the prompt timed out)")
@@ -340,8 +462,9 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
         setHint("Starting Cast Screen's helper…")
         val l = link
         val deadline = System.currentTimeMillis() + 5000
-        while (System.currentTimeMillis() < deadline && l?.up != true) { l?.hurry(); Thread.sleep(250) }
-        if (l?.up != true) {
+        while (System.currentTimeMillis() < deadline && l?.up != true && !helperRefused) { l?.hurry(); Thread.sleep(250) }
+        if (l?.up != true || helperRefused) {
+            helperRefused = false
             // This su can't switch to the shell user: run the helper as root instead.
             if (RootLauncher.run(cmd, asShell = false) == null) {
                 finish(done, false, "Root wasn't granted")
@@ -356,6 +479,7 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
     override fun useShizuku(done: (Boolean, String) -> Unit) = execute(done) {
         val launcher = shizuku ?: ShizukuLauncher(ctx).also { shizuku = it }
         setHint("Asking Shizuku…")
+        helperRefused = false
         val (status, msg) = launcher.start(HelperCommand.token(ctx))
         when (status) {
             ShizukuStarterService.STATUS_STARTED -> {
@@ -377,5 +501,8 @@ class AccessManager(private val env: CastEnv) : MiracastAccess() {
         const val KEY_METHOD = "helper_method"
         const val KEY_METHOD_PID = "helper_method_pid"
         const val KEY_TLS_PORT = "adb_tls_port"
+        const val KEY_HELPER_BOOT = "helper_boot"
+        const val KEY_PAIRED = "adb_paired"
+        const val LOCALHOST = "127.0.0.1"
     }
 }

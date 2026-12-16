@@ -44,6 +44,9 @@ abstract class MiracastAccess {
     /** One line for settings: "Allowed through Shizuku", "Built-in display found", "Not allowed yet". */
     abstract fun detail(): String
 
+    /** This unit's Android is known to refuse Miracast to apps, even through ADB. */
+    open fun blocked(): Boolean = false
+
     /** Start watching (live status). Called when Cast Screen opens, whether Miracast is on or not. */
     abstract fun start()
     /** Stop advertising (the helper stays, paused) and stop watching. Called when it closes. */
@@ -68,6 +71,12 @@ abstract class MiracastAccess {
     abstract fun connectAdb(host: String, port: Int, done: (ok: Boolean, message: String) -> Unit)
     /** Android 11+ Wireless debugging: pair with the code shown on this unit, then connect. */
     abstract fun pairAdb(host: String, pairingPort: Int, code: String, done: (ok: Boolean, message: String) -> Unit)
+    /** Wireless debugging already knows this app (paired earlier): [allowPaired] needs no code. */
+    abstract fun isPaired(): Boolean
+    /** Checks [isPaired] against the unit in the background (no prompt); reports through listeners. */
+    abstract fun checkPaired()
+    /** Start the helper through Wireless debugging, using the earlier pairing. */
+    abstract fun allowPaired(done: (ok: Boolean, message: String) -> Unit)
     abstract fun rootAvailable(): Boolean
     abstract fun useRoot(done: (ok: Boolean, message: String) -> Unit)
     /** Shizuku installed (and running). */

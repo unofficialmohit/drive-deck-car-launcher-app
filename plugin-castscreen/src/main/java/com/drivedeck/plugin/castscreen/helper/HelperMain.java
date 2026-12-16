@@ -41,7 +41,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class HelperMain {
     public static final int PORT = 47391;
     /** Bumped when the protocol or behaviour changes: an older running helper is restarted. */
-    public static final int VERSION = 2; // 2: report the group even when the phone's address is unknown
+    public static final int VERSION = 3; // 3: pong says if Android refused us ("refused") and whether that is known yet ("checked")
     public static final String CLASS_NAME = "com.drivedeck.plugin.castscreen.helper.HelperMain";
     private static final String PID_FILE = "/data/local/tmp/drivedeck-cast-helper.pid";
     private static final String LOG_FILE = "/data/local/tmp/drivedeck-cast-helper.log";
@@ -76,7 +76,13 @@ public final class HelperMain {
 
         Looper.prepareMainLooper();
         main = new Handler(Looper.getMainLooper());
-        p2p = new P2pController(FakeContext.get(), Looper.getMainLooper(), HelperMain::broadcast);
+        try {
+            p2p = new P2pController(FakeContext.get(), Looper.getMainLooper(), HelperMain::broadcast);
+        } catch (Throwable e) {
+            e.printStackTrace(); // to the log file: otherwise the reason is only in logcat
+            System.exit(1);
+            return;
+        }
         if (name != null) p2p.setName(name);
 
         Thread acceptor = new Thread(() -> acceptLoop(server), "control");
@@ -238,6 +244,7 @@ public final class HelperMain {
                 + ",\"uid\":" + android.os.Process.myUid() + ",\"sdk\":" + FakeContext.sdk()
                 + ",\"advertising\":" + p2p.isAdvertising() + ",\"approver\":" + p2p.isApproverAttached()
                 + ",\"connected\":" + p2p.isConnected()
+                + ",\"checked\":" + p2p.isChecked() + ",\"refused\":" + p2p.isRefused()
                 + ",\"error\":\"" + P2pController.esc(err == null ? "" : err) + "\"}";
     }
 

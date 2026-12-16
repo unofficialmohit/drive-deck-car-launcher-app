@@ -7,6 +7,8 @@ name: Android CI
 # Bump a module's versionName to get a new release; pushing without a bump
 # refreshes the APKs on that version's existing release.
 # New plugin modules (any plugin-* folder except plugin-api) are picked up automatically.
+# After publishing from main, the README's download tables are updated to the newest APKs
+# and committed by github-actions[bot] (so run "git pull" before your next push).
 
 on:
   push:
@@ -114,3 +116,25 @@ jobs:
             name=${m#plugin-}
             publish "$m" "$m-v$v" "DriveDeck Plugin: ${name^} $v" false
           done
+
+      # Commits made with GITHUB_TOKEN don't start another run.
+      - name: Update download links in README
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            # Start from the newest main: it may have moved during the build.
+            git fetch --depth=1 origin main
+            git checkout -f -B main FETCH_HEAD
+            python3 .github/scripts/update_downloads.py
+            if git diff --quiet -- README.md; then exit 0; fi
+            git commit -m "docs: update download links in README [skip ci]" -- README.md
+            if git push origin main; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::Couldn't push the README update"
+          exit 1

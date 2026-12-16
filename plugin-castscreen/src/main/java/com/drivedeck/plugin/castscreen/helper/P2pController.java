@@ -61,6 +61,8 @@ final class P2pController {
     private static final long PEER_IP_WAIT_MS = 2_000;
     private String deviceName;
     private String lastError;
+    /** Android denied this user (no CONFIGURE_WIFI_DISPLAY: the ADB user has it from Android 14). */
+    private boolean refused;
 
     P2pController(Context context, Looper looper, Listener listener) {
         this.context = context;
@@ -80,11 +82,33 @@ final class P2pController {
         return connected;
     }
 
+    boolean isRefused() {
+        return refused;
+    }
+
+    /** Whether Android lets us be a display is known. */
+    boolean isChecked() {
+        return ready || refused;
+    }
+
+    private void noteRefusal(Throwable t) {
+        for (Throwable c = t; c != null; c = c.getCause()) if (c instanceof SecurityException) refused = true;
+    }
+
     String lastError() {
         return lastError;
     }
 
     void start() throws Exception {
+        try {
+            open();
+        } catch (Exception e) {
+            noteRefusal(e); // Android 8.0 and older: not even Wi-Fi Direct is open to the ADB user
+            throw e;
+        }
+    }
+
+    private void open() throws Exception {
         manager = createManager();
         channel = manager.initialize(context, handler.getLooper(), () -> {
             emit("error", jsonMsg("channel disconnected"));
@@ -216,6 +240,7 @@ final class P2pController {
             Object info = WfdCompat.newInfo(enabled, !connected, RTSP_PORT, 300);
             WfdCompat.set(manager, channel, info, log ? logListener("setWfdInfo") : null);
         } catch (Exception e) {
+            noteRefusal(e);
             lastError = "setWfdInfo: " + rootCause(e);
             emit("error", jsonMsg(lastError));
         }

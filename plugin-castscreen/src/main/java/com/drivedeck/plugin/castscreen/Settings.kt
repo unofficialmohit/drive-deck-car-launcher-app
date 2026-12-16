@@ -18,7 +18,6 @@ object Settings {
 
     private const val KEY_NAME = "device_name"
     private const val KEY_PLAYER = "player"
-    private const val KEY_ADB_HOST = "adb_host"
     private const val KEY_ADB_PORT = "adb_port"
 
     fun prefs(c: Context): SharedPreferences = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -55,10 +54,17 @@ object Settings {
     fun player(c: Context): Int = prefs(c).getInt(KEY_PLAYER, PLAYER_VLC)
     fun setPlayer(c: Context, p: Int) = prefs(c).edit().putInt(KEY_PLAYER, p).apply()
 
-    fun adbHost(c: Context): String = prefs(c).getString(KEY_ADB_HOST, null) ?: "127.0.0.1"
-    fun adbPort(c: Context): Int = prefs(c).getInt(KEY_ADB_PORT, 5555)
-    fun setAdb(c: Context, host: String, port: Int) =
-        prefs(c).edit().putString(KEY_ADB_HOST, host.trim()).putInt(KEY_ADB_PORT, port).apply()
+    /** Network ADB port: the last one that worked, else the one Android reports, else the usual 5555. */
+    fun adbPort(c: Context): Int = prefs(c).getInt(KEY_ADB_PORT, 0).takeIf { it in 1..65535 } ?: systemAdbPort() ?: 5555
+    fun setAdbPort(c: Context, port: Int) = prefs(c).edit().putInt(KEY_ADB_PORT, port).apply()
+
+    @android.annotation.SuppressLint("PrivateApi")
+    private fun systemAdbPort(): Int? = runCatching {
+        val get = Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+        listOf("service.adb.tcp.port", "persist.adb.tcp.port").firstNotNullOfOrNull { p ->
+            (get.invoke(null, p) as? String)?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }
+        }
+    }.getOrNull()
 
     const val MAX_NAME = 40
 }

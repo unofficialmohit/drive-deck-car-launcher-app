@@ -42,10 +42,31 @@ public final class FakeContext extends ContextWrapper {
             Field current = atClass.getDeclaredField("sCurrentActivityThread");
             current.setAccessible(true);
             current.set(null, thread);
+            fillConfigurationController(atClass, thread);
             Method getSystemContext = atClass.getDeclaredMethod("getSystemContext");
             return (Context) getSystemContext.invoke(thread);
         } catch (ReflectiveOperationException e) {
             throw new RuntimeException("Cannot create system context", e);
+        }
+    }
+
+    /**
+     * Android 12+: only ActivityThread.attach() creates the ConfigurationController, and we
+     * never attach. Samsung's display code asks the thread for its configuration while the
+     * system context is being created, and crashes without one (same fix as scrcpy).
+     */
+    private static void fillConfigurationController(Class<?> atClass, Object thread) {
+        if (Build.VERSION.SDK_INT < 31) return;
+        try {
+            Class<?> internal = Class.forName("android.app.ActivityThreadInternal");
+            Constructor<?> ctor = Class.forName("android.app.ConfigurationController").getDeclaredConstructor(internal);
+            ctor.setAccessible(true);
+            Field field = atClass.getDeclaredField("mConfigurationController");
+            field.setAccessible(true);
+            field.set(thread, ctor.newInstance(thread));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            // Most units don't need it: carry on, and leave a trace in the log.
+            System.out.println("ConfigurationController: " + e);
         }
     }
 
