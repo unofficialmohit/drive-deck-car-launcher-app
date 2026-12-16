@@ -6,8 +6,8 @@ plugins {
     id("com.android.application")
 }
 
-val pluginVersionCode = 1
-val pluginVersionName = "1.0.0"
+val pluginVersionCode = 2
+val pluginVersionName = "1.1.0"
 
 // Same signing as the launcher (keystore.properties in the project root, else the debug key).
 val keystoreProps = Properties().apply {

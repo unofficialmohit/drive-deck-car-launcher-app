@@ -195,7 +195,33 @@ internal class Player(
         player.setEventListener(MediaPlayer.EventListener { onEvent(it) })
         host.addListener(this)
         host.setPluginAudio(true)
+        post { publishMedia() } // after construction: [media] is declared below
         showControls()
+    }
+
+    // ------------------------------------------------------------------ car media buttons (API 7.4)
+
+    /**
+     * Steering-wheel / Bluetooth media keys and the car's media display, just like DriveDeck's
+     * music: next / previous move through this player's list (or, driven by another plugin
+     * such as YouTube, ask it for its next / previous video).
+     */
+    private val media = object : com.drivedeck.plugin.api.PluginMediaControls() {
+        override fun play() = this@Player.play()
+        override fun pause() = this@Player.pause()
+        override fun next() = this@Player.next(auto = false)
+        override fun previous() = this@Player.previous()
+        override fun seekTo(ms: Long) { if (!closed && player.isSeekable) player.setTime(ms.coerceAtLeast(0)) }
+        override fun title(): String = title.text.toString()
+        override fun subtitle(): String = subtitle.text.toString()
+        override fun isPlaying() = !closed && player.isPlaying
+        override fun positionMs() = this@Player.positionMs()
+        override fun durationMs() = if (closed) 0L else lengthMs
+    }
+
+    /** Tell DriveDeck the title / play state changed. An older DriveDeck lacks this (API 7.4). */
+    private fun publishMedia() {
+        if (!closed) runCatching { host.setMediaControls(media) }
     }
 
     /**
@@ -250,6 +276,7 @@ internal class Player(
         subtitle.text = v.ext?.subtitle
             ?: listOf("${index + 1} / ${list.size}", v.folder, v.source.label).filter { it.isNotBlank() }.joinToString(" · ")
         lengthMs = v.durationMs
+        publishMedia() // new title on the car's display
         spuDelayUs = 0L
         seek.progress = 0
         total.text = time(lengthMs)
@@ -306,6 +333,23 @@ internal class Player(
     }
 
     fun positionMs(): Long = if (closed) 0L else runCatching { player.time }.getOrDefault(0L)
+
+    // API 7.3: remote control by the plugin driving this player (DLNA, AirPlay).
+    fun durationMs(): Long = if (closed) 0L else lengthMs
+    fun isPlayingNow(): Boolean = !closed && runCatching { player.isPlaying }.getOrDefault(false)
+    fun pauseExternal() { if (!closed) pause() }
+    fun resumeExternal() { if (!closed && !player.isPlaying) play() }
+    fun seekToExternal(ms: Long) {
+        if (closed || !player.isSeekable) return
+        player.setTime(ms.coerceAtLeast(0))
+    }
+    fun setVolumeExternal(percent: Int) {
+        if (closed) return
+        volume = percent.coerceIn(0, 100)
+        muted = false
+        applyVolume()
+        updateVolumeIcon()
+    }
 
     private fun play() {
         if (closed) return
@@ -391,10 +435,11 @@ internal class Player(
                 if (rate != 1f) player.rate = rate
                 updatePlayIcon()
                 scheduleHide()
+                publishMedia()
             }
-            MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> { updatePlayIcon(); showControls() }
+            MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> { updatePlayIcon(); showControls(); publishMedia() }
             MediaPlayer.Event.Buffering -> buffering.visibility = if (e.buffering < 100f) View.VISIBLE else View.GONE
-            MediaPlayer.Event.LengthChanged -> { lengthMs = e.lengthChanged; total.text = time(lengthMs) }
+            MediaPlayer.Event.LengthChanged -> { lengthMs = e.lengthChanged; total.text = time(lengthMs); publishMedia() }
             MediaPlayer.Event.EndReached -> {
                 if (video.ext == null) Prefs.setPosition(ctx, video, 0L)
                 if (Prefs.flag(ctx, Prefs.AUTO_NEXT, true) || repeat == 2) next(auto = true) else { updatePlayIcon(); showControls() }
@@ -452,6 +497,7 @@ internal class Player(
         }
         @Suppress("DEPRECATION")
         audio.abandonAudioFocus(focusListener)
+        runCatching { host.setMediaControls(null) } // API 7.4; older DriveDeck lacks it
         host.setPluginAudio(false)
         host.closeFullScreen()
         onClosed()

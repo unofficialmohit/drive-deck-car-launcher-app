@@ -185,13 +185,14 @@ class MusicController(
     init {
         // Media buttons, steering-wheel keys and notification actions arrive here.
         // While Bluetooth is the source they must control the phone, not the local player.
+        // A plugin's video playing (API 7.4) takes them first, like a song would.
         session.setCallback(object : MediaSessionCompat.Callback() {
-            override fun onPlay() = redirect()?.play() ?: play()
-            override fun onPause() = redirect()?.pause() ?: pause()
-            override fun onStop() = redirect()?.pause() ?: pause()
-            override fun onSkipToNext() = redirect()?.next() ?: next()
-            override fun onSkipToPrevious() = redirect()?.previous() ?: previous()
-            override fun onSeekTo(pos: Long) = redirect()?.seekTo(pos) ?: seekTo(pos)
+            override fun onPlay() { plugin { it.play() } ?: redirect()?.play() ?: play() }
+            override fun onPause() { plugin { it.pause() } ?: redirect()?.pause() ?: pause() }
+            override fun onStop() { plugin { it.pause() } ?: redirect()?.pause() ?: pause() }
+            override fun onSkipToNext() { plugin { it.next() } ?: redirect()?.next() ?: next() }
+            override fun onSkipToPrevious() { plugin { it.previous() } ?: redirect()?.previous() ?: previous() }
+            override fun onSeekTo(pos: Long) { plugin { it.seekTo(pos) } ?: redirect()?.seekTo(pos) ?: seekTo(pos) }
         })
         updateSession()
     }
@@ -246,8 +247,60 @@ class MusicController(
 
     var transportRedirect: TransportRedirect? = null
 
+    // ------------------------------------------------------------------ plugin transport (API 7.4)
+
+    /** The playing plugin's transport, while its sound is on (set by DriveService). */
+    private var pluginTransport: com.drivedeck.plugin.api.PluginMediaControls? = null
+
+    /** Runs [action] on the plugin's transport if one is active; null (nothing done) otherwise. */
+    private inline fun plugin(action: (com.drivedeck.plugin.api.PluginMediaControls) -> Unit): Unit? {
+        val p = pluginTransport ?: return null
+        runCatching { action(p) } // plugin code: never crash the media session over it
+        return Unit
+    }
+
+    /**
+     * A plugin's video takes (or, with null, gives back) the media buttons and the car's media
+     * display. Called again with the same object when its title or play state changes.
+     */
+    fun setPluginTransport(controls: com.drivedeck.plugin.api.PluginMediaControls?) {
+        val had = pluginTransport != null
+        pluginTransport = controls
+        if (controls != null) {
+            // Also while Bluetooth is the source: the keys must reach the video, not the phone.
+            if (!session.isActive) session.isActive = true
+            publishPlugin(controls)
+        } else if (had) {
+            if (current != null) updateMetadata() else session.setMetadata(null)
+            updateSession()
+            if (redirect() != null && session.isActive) session.isActive = false
+        }
+    }
+
+    private fun publishPlugin(p: com.drivedeck.plugin.api.PluginMediaControls) {
+        val title = runCatching { p.title() }.getOrNull().orEmpty()
+        val sub = runCatching { p.subtitle() }.getOrNull().orEmpty()
+        val playing = runCatching { p.isPlaying() }.getOrDefault(false)
+        val pos = runCatching { p.positionMs() }.getOrDefault(0L).coerceAtLeast(0L)
+        val dur = runCatching { p.durationMs() }.getOrDefault(0L).coerceAtLeast(0L)
+        session.setMetadata(
+            MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, sub)
+                .apply { if (dur > 0) putLong(MediaMetadataCompat.METADATA_KEY_DURATION, dur) }
+                .build(),
+        )
+        session.setPlaybackState(
+            PlaybackStateCompat.Builder()
+                .setActions(TRANSPORT_ACTIONS)
+                .setState(if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED, pos, if (playing) 1f else 0f)
+                .build(),
+        )
+    }
+
     /** Yields system media-button focus while an external source (Bluetooth) is active. */
     fun setRedirectActive(active: Boolean) {
+        if (active && pluginTransport != null) return // a plugin's video has the buttons
         if (active) {
             if (session.isActive) session.isActive = false
         } else if (current != null && !session.isActive) {
@@ -1021,6 +1074,7 @@ class MusicController(
     }
 
     private fun updateMetadata() {
+        pluginTransport?.let { publishPlugin(it); return } // the plugin's video owns the display
         val c = current ?: return
         session.setMetadata(
             MediaMetadataCompat.Builder()
@@ -1033,6 +1087,7 @@ class MusicController(
     }
 
     private fun updateSession() {
+        pluginTransport?.let { publishPlugin(it); return } // the plugin's video owns the session
         val state = when {
             current == null -> PlaybackStateCompat.STATE_NONE
             isPlaying -> PlaybackStateCompat.STATE_PLAYING
@@ -1040,15 +1095,7 @@ class MusicController(
         }
         session.setPlaybackState(
             PlaybackStateCompat.Builder()
-                .setActions(
-                    PlaybackStateCompat.ACTION_PLAY or
-                        PlaybackStateCompat.ACTION_PAUSE or
-                        PlaybackStateCompat.ACTION_PLAY_PAUSE or
-                        PlaybackStateCompat.ACTION_STOP or
-                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
-                        PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
-                        PlaybackStateCompat.ACTION_SEEK_TO,
-                )
+                .setActions(TRANSPORT_ACTIONS)
                 .setState(state, positionMs(), if (isPlaying) 1f else 0f)
                 .build(),
         )
@@ -1067,6 +1114,15 @@ class MusicController(
         private const val K_REPEAT = "repeat"
         private const val K_WAS_PLAYING = "was_playing"
         private const val RESUME_WINDOW_MS = 10 * 60 * 1000L
+
+        private const val TRANSPORT_ACTIONS =
+            PlaybackStateCompat.ACTION_PLAY or
+                PlaybackStateCompat.ACTION_PAUSE or
+                PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                PlaybackStateCompat.ACTION_STOP or
+                PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
+                PlaybackStateCompat.ACTION_SEEK_TO
 
         private val RESUMABLE_OUTPUTS: Set<Int> = buildSet {
             add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)

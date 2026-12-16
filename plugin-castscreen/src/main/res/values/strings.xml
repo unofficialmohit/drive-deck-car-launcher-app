@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="plugin_name">Cast Screen</string>
+    <string name="plugin_description">Show your phone on this screen: AirPlay for iPhone, Cast Screen (Miracast) for Android and Windows, and DLNA video links</string>
+</resources>

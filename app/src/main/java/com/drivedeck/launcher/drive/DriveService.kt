@@ -321,8 +321,15 @@ class DriveService : Service() {
         override fun setPluginAudio(active: Boolean) {
             if (pluginAudio == active) return
             pluginAudio = active
-            if (active) music.pause()
+            if (active) music.pause() else pluginMedia = null // its player closed
+            music.setPluginTransport(if (active) pluginMedia else null)
             applySinkOutput()
+        }
+
+        override fun setPluginMedia(controls: com.drivedeck.plugin.api.PluginMediaControls?) {
+            pluginMedia = controls
+            // Media buttons go to the plugin only while its sound is on.
+            music.setPluginTransport(if (pluginAudio) controls else null)
         }
     }
 
@@ -463,6 +470,8 @@ class DriveService : Service() {
 
     /** A plugin plays its own sound (video). */
     private var pluginAudio = false
+    /** That plugin's transport (API 7.4), if it gave one: car media buttons go there. */
+    private var pluginMedia: com.drivedeck.plugin.api.PluginMediaControls? = null
 
     /**
      * A new stream from the phone: the unit's Bluetooth stack starts playing it

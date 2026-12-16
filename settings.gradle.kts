@@ -33,3 +33,5 @@ include(":yt-engine")
 include(":device-control-protocol")
 include(":plugin-devicecontrol")
 include(":device-control-phone")
+// Cast Screen: AirPlay / Miracast / DLNA receiver (GPL-3.0).
+include(":plugin-castscreen")

@@ -112,6 +112,13 @@ interface PluginHost {
     fun hasVideoPlayer(): Boolean
 
     /**
+     * New in plugin API 7.4: car media buttons go to [controls] while the plugin's audio is on
+     * (see [PluginMediaControls]). Call again with the same object when its state changes; null
+     * to let go. An older DriveDeck lacks this method: guard the call (runCatching).
+     */
+    fun setMediaControls(controls: PluginMediaControls?)
+
+    /**
      * API 7: tell Android's media index about a file the plugin saved in shared
      * storage (Music, Movies…), so music and video apps (and DriveDeck) list it.
      */

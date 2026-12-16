@@ -36,6 +36,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SingleSampleMediaSource
 import com.drivedeck.plugin.api.PluginHost
+import com.drivedeck.plugin.api.PluginMediaControls
 import com.drivedeck.plugin.api.VideoController
 import com.drivedeck.plugin.api.VideoEvents
 import com.drivedeck.plugin.api.VideoItem
@@ -64,6 +65,9 @@ internal class Playable(
 internal enum class ErrorKind { NETWORK, LINK, OTHER }
 
 /** What a player tells the session. */
+/** Car "previous" restarts the video after this long, like DriveDeck's music does for a song. */
+private const val RESTART_MS = 3_000L
+
 internal interface ScreenEvents {
     fun onEnded()
     fun onNext()
@@ -229,7 +233,7 @@ internal class ExoScreen(
                 updatePlay()
             }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) { updatePlay(); scheduleHide() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { updatePlay(); scheduleHide(); publishMedia() }
 
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.width > 0 && size.height > 0) frame.ratio = size.width * size.pixelWidthHeightRatio / size.height
@@ -257,6 +261,7 @@ internal class ExoScreen(
         })
         host.addListener(this)
         host.setPluginAudio(true)
+        root.post { publishMedia() } // after construction: [media] is declared below
         onColorsChanged()
         onDriveUpdate(host.speedKmh(), null)
         root.post { if (!released) root.post(ticker) }
@@ -269,6 +274,7 @@ internal class ExoScreen(
         player.clearMediaItems()
         titleView.text = title
         subView.text = subtitle
+        publishMedia()
         message.visibility = View.GONE
         captionView.visibility = View.GONE
         spinner.visibility = View.VISIBLE
@@ -279,6 +285,7 @@ internal class ExoScreen(
         current = p
         titleView.text = p.title
         subView.text = p.subtitle
+        publishMedia()
         prevBtn.alpha = if (p.hasPrevious) 1f else 0.35f
         nextBtn.alpha = if (p.hasNext) 1f else 0.35f
         qualityBtn.text = if (p.height > 0) "${p.height}p" else "Auto"
@@ -352,8 +359,41 @@ internal class ExoScreen(
         root.removeCallbacks(hide)
         host.removeListener(this)
         runCatching { player.release() }
+        runCatching { host.setMediaControls(null) } // API 7.4; older DriveDeck lacks it
         host.setPluginAudio(false)
         host.closeFullScreen()
+    }
+
+    // ------------------------------------------------------------------ car media buttons (API 7.4)
+
+    /**
+     * Steering-wheel / Bluetooth media keys and the car's media display, like DriveDeck's
+     * music: next / previous video in the queue; previous restarts the video once it has
+     * played a few seconds, as it does for a song.
+     */
+    private val media = object : PluginMediaControls() {
+        override fun play() {
+            if (released) return
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            player.playWhenReady = true
+        }
+        override fun pause() { if (!released) player.playWhenReady = false }
+        override fun next() { if (!released) events.onNext() }
+        override fun previous() {
+            if (released) return
+            if (player.currentPosition > RESTART_MS) player.seekTo(0) else events.onPrevious()
+        }
+        override fun seekTo(ms: Long) { if (!released) player.seekTo(ms.coerceAtLeast(0)) }
+        override fun title(): String = titleView.text.toString()
+        override fun subtitle(): String = subView.text.toString()
+        override fun isPlaying() = !released && player.isPlaying
+        override fun positionMs() = if (released) 0L else player.currentPosition.coerceAtLeast(0)
+        override fun durationMs() = if (released) 0L else player.duration.takeIf { it > 0 } ?: 0L
+    }
+
+    /** Tell DriveDeck the title / play state changed. An older DriveDeck lacks this (API 7.4). */
+    private fun publishMedia() {
+        if (!released) runCatching { host.setMediaControls(media) }
     }
 
     // ------------------------------------------------------------------ host

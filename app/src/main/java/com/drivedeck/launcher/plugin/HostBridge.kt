@@ -91,6 +91,10 @@ object HostBridge : PluginHost {
     override fun showFullScreen(view: android.view.View, onBack: Runnable) = fullScreenShower(view, onBack)
     override fun closeFullScreen() = fullScreenCloser()
     override fun setPluginAudio(active: Boolean) = pluginAudio(active)
+    override fun setMediaControls(controls: com.drivedeck.plugin.api.PluginMediaControls?) {
+        val music = this.controls() // (the property, not the parameter)
+        runCatching { music?.setPluginMedia(controls) }
+    }
     override fun videoPlayer(events: com.drivedeck.plugin.api.VideoEvents) =
         runCatching { videoPlayerFactory(events) }.getOrNull()
     override fun hasVideoPlayer() = videoPlayerAvailable()

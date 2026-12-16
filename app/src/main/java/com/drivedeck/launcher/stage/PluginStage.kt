@@ -62,6 +62,7 @@ class PluginStage(
         box = null
         // Whatever the plugin left behind (API 6): its full-screen view, its claim on the audio.
         HostBridge.closeFullScreen()
+        HostBridge.setMediaControls(null)
         HostBridge.setPluginAudio(false)
         // In case the plugin forgot to remove its own (keeps the background plugin's).
         listenerMark?.let { HostBridge.removeListenersSince(it) }

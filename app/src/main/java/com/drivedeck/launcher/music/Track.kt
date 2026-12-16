@@ -83,4 +83,7 @@ interface MusicControls {
 
     /** A plugin plays its own sound (video): pause music, silence the Bluetooth stream on the unit. */
     fun setPluginAudio(active: Boolean)
+
+    /** API 7.4: the playing plugin's transport (car media buttons go there while its audio is on). */
+    fun setPluginMedia(controls: com.drivedeck.plugin.api.PluginMediaControls?)
 }

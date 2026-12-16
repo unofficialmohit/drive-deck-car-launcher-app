@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Shizuku's API library declares a higher minimum; Cast Screen only uses it on Android 7+. -->
+    <uses-sdk tools:overrideLibrary="rikka.shizuku.api,rikka.shizuku.provider,rikka.shizuku.shared,rikka.shizuku.aidl" />
+
+    <!-- The receivers run inside DriveDeck, which holds these; declared for clarity
+         (and for the plugin's own small Shizuku service, which runs in this APK). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_plugin"
+        android:label="@string/plugin_name"
+        android:usesCleartextTraffic="true">
+
+        <!-- How DriveDeck finds this plugin. The service itself does nothing. -->
+        <service
+            android:name=".PluginService"
+            android:exported="true"
+            android:icon="@drawable/ic_plugin"
+            android:label="@string/plugin_name">
+            <intent-filter>
+                <action android:name="com.drivedeck.launcher.PLUGIN" />
+            </intent-filter>
+            <meta-data
+                android:name="com.drivedeck.plugin.ENTRY"
+                android:value="com.drivedeck.plugin.castscreen.CastScreenPlugin" />
+            <meta-data
+                android:name="com.drivedeck.plugin.ICON"
+                android:resource="@drawable/ic_tile" />
+            <meta-data
+                android:name="com.drivedeck.plugin.API"
+                android:value="7" />
+            <meta-data
+                android:name="com.drivedeck.plugin.DESCRIPTION"
+                android:resource="@string/plugin_description" />
+        </service>
+
+        <!-- Miracast setup through Shizuku. Shizuku hands its binder only to this provider, in
+             the plugin's own process (Cast Screen itself runs inside DriveDeck). -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="com.drivedeck.plugin.castscreen.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <!-- DriveDeck binds this to start the Miracast helper through Shizuku. Exported because
+             DriveDeck is another app; it serves only callers signed with the same key. -->
+        <service
+            android:name=".setup.ShizukuStarterService"
+            android:exported="true" />
+    </application>
+</manifest>

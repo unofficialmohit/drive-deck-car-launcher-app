@@ -67,6 +67,19 @@ abstract class VideoController {
      * the method).
      */
     open fun setHideAboveSpeed(kmh: Int) = Unit
+
+    /**
+     * New in plugin API 7.3: remote control, for receivers (DLNA, AirPlay) whose sender
+     * pauses, seeks and changes the volume. Video plugins built before this ignore them
+     * and report 0 / not playing; guard the calls (an older one lacks the methods).
+     */
+    open fun pause() = Unit
+    open fun resume() = Unit
+    open fun seekTo(ms: Long) = Unit
+    /** 0–100. */
+    open fun setVolume(percent: Int) = Unit
+    open fun durationMs(): Long = 0L
+    open fun isPlaying(): Boolean = false
 }
 
 /**
